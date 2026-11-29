@@ -182,7 +182,17 @@ image, then on a single image file; both wrote masks for K = 0, 1, 2, 4, 6, 8.
 - Fold 0 was held out, so H0 and the refiner saw 4 of the 5 folds. A final bundle could retrain both on all
   folds (after the 80-epoch run settles the training length) and be exported the same way.
 
+## Ablations (fold 0, 40 epochs, K=4)
+
+| attempt10 with... | K=4 | vs 59.86 |
+|---|---|---|
+| 4 core layers | 59.91 | +0.05 |
+| z on the patch grid (`memory.stride=16`) | 59.50 | -0.36 |
+| additive position code instead of RoPE | 58.92 | -0.94 |
+| no image CNN (`image.use=false`) | 58.39 | -1.47 |
+
+Runs `fdzeolla-a10-{l4,zpatch,addpos,noimg}` (validation every 10 epochs). Fewer layers lose nothing, so the
++2.2 over the control is design, not size. Used for attempt11 (`attempt11_design.md`).
+
 ## Not measured yet
-- How much of the +2.2 over the control comes from size alone (e.g. attempt7 with `--set core.layers=6`).
-- Other folds (variance). The stress set is measured above.
-- Which part does the work: image CNN, spatial z, RoPE, 6 layers.
+- Other folds (variance), and run-to-run noise (seeds).
