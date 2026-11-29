@@ -188,3 +188,96 @@ def degrade_logits(logits, prob, patch=16):
             y = y * random.uniform(0.3, 1.5)
         out[i:i + 1] = y
     return out
+
+
+# ---- off-grid y0 damage (docs/experiments/attempt10_patch_seams.md) ----
+# degrade_logits above damages whole patch cells, so every error the refiner learns to repair is a
+# block on the 16-px grid, and so is every repair. The kinds below make the same sorts of errors
+# (blur, unsure regions, wrong sign, missed road, false road, over/under-confidence) at any position
+# and in road-like shapes.
+
+OFFGRID_KINDS = ("coarse", "unsure", "flip", "gaps", "strokes", "temp")
+
+
+def _soft_blobs(H, W, frac, device):
+    """Soft mask in [0, 1] covering about `frac` of the tile with smooth blobs at random places/sizes."""
+    s = random.choice((8, 12, 16, 24, 32))                   # blob scale in px (not tied to the patch)
+    noise = torch.randn(1, 1, max(2, H // s + 2), max(2, W // s + 2), device=device)
+    field = F.interpolate(noise, size=(H + 2 * s, W + 2 * s), mode="bicubic", align_corners=False)
+    oy, ox = random.randrange(s), random.randrange(s)        # random phase: no fixed grid
+    field = field[..., oy:oy + H, ox:ox + W]
+    thr = torch.quantile(field.flatten(), 1 - frac)
+    return torch.sigmoid((field - thr) * 4.0)
+
+
+def _segment_mask(H, W, p0, p1, width, device):
+    """1 within width/2 px of the segment p0-p1 (pixel centres), else 0."""
+    yy = torch.arange(H, device=device, dtype=torch.float32)[:, None] + 0.5
+    xx = torch.arange(W, device=device, dtype=torch.float32)[None, :] + 0.5
+    (y0, x0), (y1, x1) = p0, p1
+    dy, dx = y1 - y0, x1 - x0
+    t = ((yy - y0) * dy + (xx - x0) * dx) / max(dy * dy + dx * dx, 1e-6)
+    t = t.clamp(0, 1)
+    dist = torch.sqrt((yy - (y0 + t * dy)) ** 2 + (xx - (x0 + t * dx)) ** 2)
+    return (dist <= width / 2).float()[None, None]
+
+
+def offgrid_damage(y, kind, patch=16, target=None):
+    """One tile's logits [1, 1, H, W] damaged by one off-grid kind (see OFFGRID_KINDS)."""
+    _, _, H, W = y.shape
+    dev = y.device
+    if kind == "coarse":                                     # blur with the pooling grid at a random offset
+        k = patch * random.choice((2, 4))
+        if H < k or W < k:
+            return y
+        oy, ox = random.randrange(k), random.randrange(k)
+        p = F.pad(y, (ox, k - ox, oy, k - oy), mode="replicate")
+        p = F.interpolate(F.avg_pool2d(p, k, stride=k, ceil_mode=True), size=p.shape[-2:],
+                          mode="bilinear", align_corners=False)
+        return p[..., oy:oy + H, ox:ox + W]
+    if kind == "unsure":                                     # road pieces fade to unsure (blob-shaped holes)
+        m = _soft_blobs(H, W, random.uniform(0.10, 0.25), dev)
+        return y * (1 - m) + 0.1 * y * m
+    if kind == "flip":                                       # wrong sign in blob-shaped regions
+        m = _soft_blobs(H, W, random.uniform(0.03, 0.10), dev)
+        return y * (1 - 2 * m)
+    if kind == "gaps":                                       # missed road: discs cut out of the true road
+        road = torch.nonzero(target[0, 0] > 0.5) if target is not None else None
+        if road is None or len(road) == 0:
+            return offgrid_damage(y, "unsure", patch)
+        m = torch.zeros_like(y)
+        for _ in range(random.randint(2, 6)):
+            cy, cx = road[random.randrange(len(road))].tolist()
+            r = random.uniform(6, 20)
+            m = torch.maximum(m, _segment_mask(H, W, (cy + 0.5, cx + 0.5), (cy + 0.5, cx + 0.5), 2 * r, dev))
+        return y * (1 - m) - y.abs() * m                    # inside the disc: confident non-road
+    if kind == "strokes":                                    # false road: thin polylines off the true road
+        m = torch.zeros_like(y)
+        for _ in range(random.randint(1, 3)):
+            pts = [(random.uniform(0, H), random.uniform(0, W)) for _ in range(random.randint(2, 4))]
+            width = random.uniform(3, 10)
+            for a, b in zip(pts, pts[1:]):
+                m = torch.maximum(m, _segment_mask(H, W, a, b, width, dev))
+        if target is not None:
+            m = m * (target < 0.5).float()
+        return y * (1 - m) + y.abs() * random.uniform(0.5, 1.0) * m
+    if kind == "temp":
+        return y * random.uniform(0.3, 1.5)
+    raise ValueError(f"unknown off-grid kind {kind!r}; choose from {OFFGRID_KINDS}")
+
+
+def degrade_logits_offgrid(logits, prob, patch=16, target=None):
+    """Like degrade_logits (same probability per tile, refiner INPUT only, labels unchanged), but with
+    off-grid kinds picked uniformly. 'gaps' and 'strokes' need the road target; without it they are
+    replaced by the other kinds."""
+    if prob <= 0:
+        return logits
+    kinds = OFFGRID_KINDS if target is not None else tuple(k for k in OFFGRID_KINDS
+                                                            if k not in ("gaps", "strokes"))
+    out = logits.clone()
+    for i in range(logits.shape[0]):
+        if random.random() >= prob:
+            continue
+        t = target[i:i + 1] if target is not None else None
+        out[i:i + 1] = offgrid_damage(out[i:i + 1], random.choice(kinds), patch, t)
+    return out

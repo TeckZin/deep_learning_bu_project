@@ -32,7 +32,7 @@ def validate(model, base, rows, device, ks=VAL_KS, loss_args=None):
     """{K: summary} for the refiner on top of base, fp32, full tiles, no crop offset (like inference).
 
     model=None scores only K=0 (the frozen encoder + H0 alone).
-    loss_args: (pos_weight, dice_weight, edge_weight, cldice_weight) as in training. When given, each
+    loss_args: seg_loss's weights after (logits, target, valid), as in training. When given, each
     summary also has "loss": the training loss of y_K averaged over tiles (reuses the outputs, so cheap).
     """
     ks = (0,) if model is None else tuple(ks)

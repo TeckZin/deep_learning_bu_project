@@ -52,6 +52,12 @@ class HeadConfig:
     dilations: tuple = (1, 2, 4, 8, 1)
     ctx: int = 16                 # core-output channels fed to the full-res conv stack (0 = off)
     gate: bool = True             # dy = (coarse + r) * sigmoid(g + 2)  (attempt7)
+    # How tokens become the coarse full-res map (docs/experiments/attempt10_patch_seams.md):
+    #   "shuffle"  each token writes its own patch x patch block (pixel_shuffle); seams on the patch grid
+    #   "bilinear" each token writes a coarse_sub x coarse_sub grid, upsampled bilinearly (fix C)
+    #   "overlap"  each token writes a 2*patch block, tent-weighted and summed with neighbours (fix D)
+    coarse: str = "shuffle"
+    coarse_sub: int = 4           # bilinear only: values per token side (1 = one value per token)
 
 
 @dataclass(frozen=True)
@@ -88,6 +94,14 @@ PRESETS = {
         memory=MemoryConfig(kind="spatial", channels=16, stride=4),
         core=CoreConfig(pos="rope", layers=6, heads=8, ff_mult=4),
         head=HeadConfig(kind="spatial"),
+        image=ImageConfig(use=True)),
+    # attempt11 (docs/experiments/attempt11_design.md): attempt10 with 4 core layers (as good as 6 on
+    # fold 0) and a seam-free coarse map (each token writes a 4x4 grid, upsampled bilinearly).
+    "attempt11": RefinerConfig(
+        tokenizer=TokenizerConfig(kind="split", fuse="concat"),
+        memory=MemoryConfig(kind="spatial", channels=16, stride=4),
+        core=CoreConfig(pos="rope", layers=4, heads=8, ff_mult=4),
+        head=HeadConfig(kind="spatial", coarse="bilinear", coarse_sub=4),
         image=ImageConfig(use=True)),
 }
 

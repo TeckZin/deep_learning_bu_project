@@ -49,10 +49,11 @@ from torch.utils.data import DataLoader
 from safetensors.torch import save_file
 
 from frozen_encoder import load_frozen_encoder
-from data import DemoDataset, StressAugment, TileDataset, augment_tiles, degrade_logits, random_crops, subset_rows
+from data import (DemoDataset, StressAugment, TileDataset, augment_tiles, degrade_logits, degrade_logits_offgrid,
+                  random_crops, subset_rows)
 from evaluation import (DIAG_STEPS, VAL_KS, loop_diagnostics, print_diagnostics, print_val,
                         selection_score, validate)
-from losses import seg_loss
+from losses import seg_loss, seg_terms
 from splits import DEFAULT_FOLDS, default_data_root, fold_plan, read_folds
 from submission.config import ACTIVE, apply_overrides, config_to_json, get_config
 from submission.image import ImagePackedBase
@@ -61,20 +62,36 @@ from submission.model import build_refiner
 CORE_LIMIT, TOTAL_LIMIT = 5_000_000, 10_000_000      # proposed caps from the handout
 
 
-def unroll(model, features, initial_logits, steps, detach_y=False):
+def unroll(model, features, initial_logits, steps, detach_y=False, damage=None):
     """Same loop as inference: initialize once, then call step() K times.
 
     detach_y=True (RAFT-style): the fed-back answer y_t is treated as a constant input,
     so each step is trained to improve whatever answer it is handed. Gradients still flow
     between steps through the memory z.
+    damage (training only, --yt-aug): a function y -> damaged y. If given, it is applied to the input of
+    ONE random later step (y_t fed into step t+1, t = 1..K-1), so later steps also get errors to repair.
+    The returned outputs (and their losses) are the model's own, undamaged answers.
     """
     state = model.initialize(features, initial_logits)
     current = initial_logits
+    damaged_at = random.randint(1, steps - 1) if damage is not None and steps > 1 else None
     outputs = []
-    for _ in range(steps):
-        state, current = model.step(features, state, current.detach() if detach_y else current)
+    for t in range(steps):
+        fed = current.detach() if detach_y else current
+        if t == damaged_at:
+            fed = damage(fed)
+        state, current = model.step(features, state, fed)
         outputs.append(current)
     return outputs
+
+
+def yt_damage(args, patch, target):
+    """The --yt-aug damage for this batch (same kind as --y0-aug-kind), or None when off."""
+    if args.yt_aug <= 0:
+        return None
+    if args.y0_aug_kind == "offgrid":
+        return lambda y: degrade_logits_offgrid(y, args.yt_aug, patch, target)
+    return lambda y: degrade_logits(y, args.yt_aug, patch)
 
 
 def parse_step_weights(text, steps):
@@ -100,11 +117,48 @@ def save_weights(model, path, metadata):
     return path
 
 
+# Module groups for the gradient-conflict diagnostic (docs/experiments/attempt11_design.md, loss routing):
+# parameter-name prefixes, matched on "." boundaries; any other parameter is "shared".
+GRAD_GROUPS = {"topology": ("core", "head.norm", "head.proj", "head.ctx"),
+               "pixel": ("image", "head.stack", "head.dy_out")}
+COS_GROUPS = ("all", "topology", "pixel", "shared")
+
+
+def grad_group(name):
+    for group, prefixes in GRAD_GROUPS.items():
+        if any(name == q or name.startswith(q + ".") for q in prefixes):
+            return group
+    return "shared"
+
+
+def grad_cosines(model, loss_a, loss_b):
+    """Cosine between the gradients of two losses w.r.t. the model's weights, overall and per GRAD_GROUP.
+
+    Uses torch.autograd.grad with retain_graph=True, so the normal backward of the total loss can follow.
+    Returns {group: cosine or None}; None when a group has no gradient from one of the losses."""
+    named = [(n, q) for n, q in model.named_parameters() if q.requires_grad]
+    params = [q for _, q in named]
+    ga = torch.autograd.grad(loss_a, params, retain_graph=True, allow_unused=True)
+    gb = torch.autograd.grad(loss_b, params, retain_graph=True, allow_unused=True)
+    sums = {g: [0.0, 0.0, 0.0] for g in COS_GROUPS}                 # dot, |a|^2, |b|^2
+    for (name, _), a, b in zip(named, ga, gb):
+        if a is None or b is None:
+            continue
+        a, b = a.detach().float(), b.detach().float()
+        dot, na, nb = (a * b).sum().item(), (a * a).sum().item(), (b * b).sum().item()
+        for g in ("all", grad_group(name)):
+            sums[g][0] += dot
+            sums[g][1] += na
+            sums[g][2] += nb
+    return {g: (d / (na * nb) ** 0.5 if na > 0 and nb > 0 else None) for g, (d, na, nb) in sums.items()}
+
+
 def history_columns(steps, modules):
     """Fixed history.csv header, so rows written before and after a resume line up."""
     columns = ["epoch", "lr", "train_loss", "train_y0", "train_input"]
     columns += [f"train_y{i}" for i in range(1, steps + 1)]
     columns += [f"grad_{name}" for name in modules] + ["grad_total", "clip_rate"]
+    columns += [f"cos_topo_pix_{g}" for g in COS_GROUPS]                 # --log-grad-cos (empty when off)
     for k in VAL_KS:
         columns += [f"val_{name}_k{k}" for name in ("loss", "quality", "iou", "cldice", "biou")]
     columns += ["val_stress_quality_k4"]
@@ -183,6 +237,12 @@ def build_parser():
     # training recipe
     p.add_argument("--y0-aug", type=float, default=0.0,
                    help="Probability per tile of degrading y0 (refiner input only), e.g. 0.5")
+    p.add_argument("--yt-aug", type=float, default=0.0,
+                   help="Probability per tile of also damaging the answer y_t fed into one random later step "
+                        "(t = 1..K-1), with the same kind as --y0-aug-kind, e.g. 0.5 (0 = off)")
+    p.add_argument("--y0-aug-kind", choices=["grid", "offgrid"], default="grid",
+                   help="grid: damage whole patch cells (attempt8-10); offgrid: blobs, gaps along true roads, "
+                        "false road strokes and blur at random offsets (data.degrade_logits_offgrid)")
     p.add_argument("--detach-y", action="store_true",
                    help="Do not backpropagate through the fed-back answer y_t (RAFT-style)")
     p.add_argument("--resume", type=Path, help="refiner.resume.pt written by a previous run")
@@ -199,6 +259,12 @@ def build_parser():
                    help="BCE weight on road pixels. Keep 1 with Dice; >1 over-predicts road at threshold 0.5")
     p.add_argument("--dice-weight", type=float, default=1.0)
     p.add_argument("--cldice-weight", type=float, default=0.0, help="Soft-clDice loss weight (0 = off)")
+    p.add_argument("--log-grad-cos", type=int, default=0, metavar="N",
+                   help="Every N iterations, log the cosine between the clDice and the soft IoU/BIoU gradients, "
+                        "overall and per module group (needs --cldice-weight and --iou/--biou-weight; 0 = off)")
+    p.add_argument("--iou-weight", type=float, default=0.0, help="Soft road IoU loss weight (0 = off)")
+    p.add_argument("--biou-weight", type=float, default=0.0,
+                   help="Soft Boundary IoU loss weight, same band as the metric (0 = off), e.g. 0.5")
     p.add_argument("--edge-weight", type=float, default=1.0,
                    help="BCE multiplier on pixels within 3 px of a road edge (1 = off), e.g. 4")
     p.add_argument("--stress-aug", type=float, default=0.3,
@@ -375,7 +441,8 @@ def main(argv=None):
     if args.val_stress_manifest:
         from common import load_manifest
         stress_rows = load_manifest(args.val_stress_manifest)
-    loss_args = (args.pos_weight, args.dice_weight, args.edge_weight, args.cldice_weight)
+    loss_args = (args.pos_weight, args.dice_weight, args.edge_weight, args.cldice_weight,
+                 args.iou_weight, args.biou_weight)
     if val_rows and start_epoch == 0:
         start = validate(model, eval_base, val_rows, device, loss_args=loss_args)
         start_stress = validate(model, eval_base, stress_rows, device, ks=(0, 4)) if stress_rows else None
@@ -390,6 +457,7 @@ def main(argv=None):
         print(f"  frozen encoder + H0 alone (K=0): quality {100 * start[0]['quality']:.2f}  <- the number to beat")
 
     # Train.
+    iteration = 0                                    # training iterations so far (for --log-grad-cos)
     for epoch in range(start_epoch, args.epochs):
         model.train()
         if device.type == "cuda":
@@ -397,6 +465,7 @@ def main(argv=None):
         total = base_total = in_total = 0.0
         step_totals = [0.0] * args.steps                   # loss of y1 .. yK
         grad_totals, grad_norm_total, clipped = {name: 0.0 for name in modules}, 0.0, 0
+        cos_sums, cos_counts = {g: 0.0 for g in COS_GROUPS}, {g: 0 for g in COS_GROUPS}
         for image, target, valid, ids in loader:
             image, target, valid = (t.to(device, non_blocking=True) for t in (image, target, valid))
             image, target, valid = augment_tiles(image, target, valid)
@@ -408,12 +477,27 @@ def main(argv=None):
             features, initial_logits, target, valid, offsets = random_crops(
                 features, initial_logits, target, valid, args.crop, model.patch)
             model.pos_offset = offsets                                        # true crop position
-            refiner_in = degrade_logits(initial_logits, args.y0_aug, model.patch)
+            if args.y0_aug_kind == "offgrid":
+                refiner_in = degrade_logits_offgrid(initial_logits, args.y0_aug, model.patch, target)
+            else:
+                refiner_in = degrade_logits(initial_logits, args.y0_aug, model.patch)
             with torch.autocast(device.type, dtype=torch.bfloat16, enabled=use_amp):
-                outputs = unroll(model, features, refiner_in, args.steps, args.detach_y)
+                outputs = unroll(model, features, refiner_in, args.steps, args.detach_y,
+                                 damage=yt_damage(args, model.patch, target))
             step_losses = [seg_loss(y, target, valid, *loss_args) for y in outputs]
             loss = sum(w * l for w, l in zip(weights, step_losses))
             opt.zero_grad(set_to_none=True)
+            iteration += 1
+            if args.log_grad_cos > 0 and iteration % args.log_grad_cos == 0:
+                # before loss.backward(), which then frees the graph as usual
+                terms = [seg_terms(y, target, valid, *loss_args) for y in outputs]
+                if all(t["topo"] is not None and t["pix"] is not None for t in terms):
+                    topo = sum(w * t["topo"] for w, t in zip(weights, terms))
+                    pix = sum(w * t["pix"] for w, t in zip(weights, terms))
+                    for g, c in grad_cosines(model, topo, pix).items():
+                        if c is not None:
+                            cos_sums[g] += c
+                            cos_counts[g] += 1
             loss.backward()
             for name, norm in module_grad_norms(model).items():                 # before clipping
                 grad_totals[name] += norm
@@ -438,12 +522,17 @@ def main(argv=None):
               + "".join(f" | y{i + 1} {s / n:.4f}" for i, s in enumerate(step_totals)), flush=True)
         print("  grad norm:  " + " | ".join(f"{name} {g / n:.3f}" for name, g in grad_totals.items())
               + f" | total {grad_norm_total / n:.3f}, clipped {100 * clipped / n:.0f}% of iterations", flush=True)
+        cos_means = {g: cos_sums[g] / cos_counts[g] for g in COS_GROUPS if cos_counts[g]}
+        if cos_means:
+            print("  grad cos(clDice, IoU+BIoU):  " + " | ".join(f"{g} {c:+.3f}" for g, c in cos_means.items())
+                  + f"  ({cos_counts['all']} samples)", flush=True)
         save_weights(model, out, meta)
         row = {"epoch": epoch + 1, "lr": sched.get_last_lr()[0], "train_loss": total / n,
                "train_y0": base_total / n, "train_input": in_total / n,
                **{f"train_y{i + 1}": s / n for i, s in enumerate(step_totals)},
                **{f"grad_{name}": g / n for name, g in grad_totals.items()},
-               "grad_total": grad_norm_total / n, "clip_rate": clipped / n}
+               "grad_total": grad_norm_total / n, "clip_rate": clipped / n,
+               **{f"cos_topo_pix_{g}": c for g, c in cos_means.items()}}
 
         last = epoch + 1 == args.epochs
         if val_rows and (last or (args.val_every > 0 and (epoch + 1) % args.val_every == 0)):
