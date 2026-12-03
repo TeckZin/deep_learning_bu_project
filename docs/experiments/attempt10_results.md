@@ -182,6 +182,25 @@ image, then on a single image file; both wrote masks for K = 0, 1, 2, 4, 6, 8.
 - Fold 0 was held out, so H0 and the refiner saw 4 of the 5 folds. A final bundle could retrain both on all
   folds (after the 80-epoch run settles the training length) and be exported the same way.
 
+## Leaderboard result
+
+Our team ID is 444096459. attempt10 is our 3rd submission, listed as `444096459(3rd)`. It placed
+**2nd of 12 with a score of 46.16**. 1st place (443707861) has 46.28, so we are 0.12 behind. Screenshot:
+[`LeaderboardAsOfAttempt10.png`](LeaderboardAsOfAttempt10.png).
+
+| K | Ordinary IoU | clDice | BIoU | Stressed IoU | clDice | BIoU |
+|---|---|---|---|---|---|---|
+| 1 | 49.40 | 66.36 | 7.38 | 48.99 | 65.78 | 7.21 |
+| 2 | 49.60 | 66.68 | 7.45 | 49.18 | 66.16 | 7.30 |
+| 4 | 49.62 | 66.57 | 7.47 | 49.20 | 66.05 | 7.33 |
+
+- Loop correctness: 10/12.
+- Compared with 1st place, we have the highest clDice on the board (66.6 vs 63.4), but lower IoU (49.6 vs 51.4)
+  and lower BIoU (7.5 vs 9.2).
+- Our earlier entries: `444096459(2nd)` scored 43.74 (4th place) and `444096459` scored 10.76 (12th).
+- Our local fold-0 estimate was 59.66, so the test set scores about 13.5 points lower. Use fold-0 numbers to
+  compare our own runs, not to predict leaderboard scores.
+
 ## Ablations (fold 0, 40 epochs, K=4)
 
 | attempt10 with... | K=4 | vs 59.86 |
