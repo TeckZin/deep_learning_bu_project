@@ -58,6 +58,10 @@ class HeadConfig:
     #   "overlap"  each token writes a 2*patch block, tent-weighted and summed with neighbours (fix D)
     coarse: str = "shuffle"
     coarse_sub: int = 4           # bilinear only: values per token side (1 = one value per token)
+    # Cap on each step's logit update (track K1, docs/experiments/next_steps_loss_and_iteration.md):
+    # dy = dy_cap * tanh(dy / dy_cap), so one step can move a logit by at most dy_cap and later steps
+    # must continue the work. 0 = off (unchanged behaviour; checkpoints without the field load as 0).
+    dy_cap: float = 0.0
 
 
 @dataclass(frozen=True)

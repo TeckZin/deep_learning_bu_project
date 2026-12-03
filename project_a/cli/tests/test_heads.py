@@ -9,7 +9,7 @@ import torch
 
 from submission.config import apply_overrides, config_from_json, config_to_json, get_config
 from submission.model import build_refiner
-from submission.output_heads import coarse_map, coarse_size, tent_window
+from submission.output_heads import cap_update, coarse_map, coarse_size, tent_window
 
 P = 16
 
@@ -125,6 +125,52 @@ class HeadConfigTests(unittest.TestCase):
         base = total("shuffle")
         self.assertEqual(base - total("bilinear"), (256 * 256 + 256) - (256 * 16 + 16))
         self.assertEqual(total("overlap") - base, (256 * 1024 + 1024) - (256 * 256 + 256))
+
+
+class UpdateCapTests(unittest.TestCase):
+    """head.dy_cap (track K1): each step's logit change is squashed into (-cap, cap)."""
+
+    def test_cap_update_is_bounded_smooth_and_off_at_zero(self):
+        x = torch.linspace(-50, 50, 1001)
+        out = cap_update(x, 3.0)
+        self.assertLessEqual(float(out.abs().max()), 3.0)                   # float32 tanh can reach exactly 1
+        self.assertTrue(bool((out.diff() >= 0).all()))                      # monotone: keeps the sign and order
+        mid = cap_update(torch.linspace(-10, 10, 201), 3.0)
+        self.assertTrue(bool((mid.diff() > 0).all()))                       # strictly, where float32 tanh is not flat
+        small = torch.tensor([1e-3, -1e-3])
+        torch.testing.assert_close(cap_update(small, 3.0), small, atol=1e-8, rtol=1e-5)   # slope 1 near 0
+        self.assertIs(cap_update(x, 0.0), x)                                 # 0 = off: the same tensor back
+
+    def test_capped_refiner_moves_each_logit_by_at_most_the_cap(self):
+        # Both heads (attempt10 spatial, attempt7 pixelshuffle), with the coarse projection blown up so the
+        # uncapped update would be huge.
+        for preset, channels in (("attempt10", 384 + 768), ("attempt7", 384)):
+            torch.manual_seed(0)
+            cfg = apply_overrides(get_config(preset), ["head.dy_cap=0.5", "core.layers=1"])
+            model = build_refiner(channels, cfg)
+            with torch.no_grad():
+                model.head.proj.weight.mul_(1e4)
+            f, y = torch.randn(1, channels, 8, 8), torch.randn(1, 1, 128, 128)
+            state = model.initialize(f, y)
+            for _ in range(3):
+                state, y_next = model.step(f, state, y)
+                self.assertLessEqual(float((y_next - y).abs().max()), 0.5 + 1e-4, preset)
+                y = y_next
+
+    def test_cap_zero_is_the_old_model_and_old_configs_load(self):
+        torch.manual_seed(0)
+        cfg = apply_overrides(get_config("attempt10"), ["core.layers=1"])
+        self.assertEqual(cfg.head.dy_cap, 0.0)
+        raw = json.loads(config_to_json(cfg))
+        del raw["head"]["dy_cap"]                                          # stored before the option existed
+        self.assertEqual(config_from_json(json.dumps(raw)), cfg)
+        old = build_refiner(384 + 768, cfg).eval()                       # eval: no dropout, so passes are comparable
+        huge = build_refiner(384 + 768, apply_overrides(cfg, ["head.dy_cap=1e6"])).eval()
+        huge.load_state_dict(old.state_dict())                             # same parameters: the cap adds none
+        f, y = torch.randn(1, 384 + 768, 8, 8), torch.randn(1, 1, 128, 128)
+        _, a = old.step(f, old.initialize(f, y), y)
+        _, b = huge.step(f, huge.initialize(f, y), y)
+        torch.testing.assert_close(a, b)                                   # a cap far above |dy| changes nothing
 
 
 if __name__ == "__main__":

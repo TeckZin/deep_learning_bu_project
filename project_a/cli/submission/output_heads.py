@@ -62,6 +62,14 @@ def coarse_map(values, h, w, patch, mode, sub):
     raise ValueError(f"head.coarse must be one of {COARSE_MODES}, got {mode!r}")
 
 
+def cap_update(dy, cap):
+    """head.dy_cap: squash dy smoothly into (-cap, cap) with cap * tanh(dy / cap); identity when cap <= 0.
+    Near 0 it is the identity (slope 1), so small corrections pass unchanged; only large ones are limited."""
+    if cap <= 0:
+        return dy
+    return cap * torch.tanh(dy / cap)
+
+
 class PixelShuffleHead(nn.Module):
     """grid tokens [B, h*w, d] -> dy [B, 1, H, W].
 
@@ -80,6 +88,7 @@ class PixelShuffleHead(nn.Module):
         super().__init__()
         self.patch = patch
         self.gate = cfg.gate
+        self.dy_cap = cfg.dy_cap
         self.coarse, self.coarse_sub = cfg.coarse, cfg.coarse_sub
         self.norm = nn.LayerNorm(d)
         self.proj = nn.Linear(d, coarse_size(patch, cfg.coarse, cfg.coarse_sub))
@@ -112,9 +121,9 @@ class PixelShuffleHead(nn.Module):
             inputs.append(c.to(dy.dtype))
         out = self.refine(torch.cat(inputs, dim=1))
         if not self.gate:
-            return dy + out
+            return cap_update(dy + out, self.dy_cap)
         r, g = out[:, :1], out[:, 1:]
-        return (dy + r) * torch.sigmoid(g + 2.0)
+        return cap_update((dy + r) * torch.sigmoid(g + 2.0), self.dy_cap)
 
 
 class SpatialHead(nn.Module):
@@ -132,6 +141,7 @@ class SpatialHead(nn.Module):
     def __init__(self, d, patch, cfg, c_edges, cz) -> None:
         super().__init__()
         self.patch = patch
+        self.dy_cap = cfg.dy_cap
         self.coarse, self.coarse_sub = cfg.coarse, cfg.coarse_sub
         self.norm = nn.LayerNorm(d)
         self.proj = nn.Linear(d, coarse_size(patch, cfg.coarse, cfg.coarse_sub))
@@ -167,7 +177,7 @@ class SpatialHead(nn.Module):
         feats = self.stack(torch.cat(inputs, dim=1))                         # [B, hidden, H, W]
 
         r, g = self.dy_out(feats).chunk(2, dim=1)
-        dy = (coarse + r) * torch.sigmoid(g + 2.0)
+        dy = cap_update((coarse + r) * torch.sigmoid(g + 2.0), self.dy_cap)
 
         pooled = F.adaptive_avg_pool2d(feats, z.shape[-2:])                  # to z's resolution
         u, c = self.z_out(torch.cat([pooled, z.to(pooled.dtype)], dim=1)).chunk(2, dim=1)
