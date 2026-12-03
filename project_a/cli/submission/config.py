@@ -52,6 +52,16 @@ class HeadConfig:
     dilations: tuple = (1, 2, 4, 8, 1)
     ctx: int = 16                 # core-output channels fed to the full-res conv stack (0 = off)
     gate: bool = True             # dy = (coarse + r) * sigmoid(g + 2)  (attempt7)
+    # How tokens become the coarse full-res map (docs/experiments/attempt10_patch_seams.md):
+    #   "shuffle"  each token writes its own patch x patch block (pixel_shuffle); seams on the patch grid
+    #   "bilinear" each token writes a coarse_sub x coarse_sub grid, upsampled bilinearly (fix C)
+    #   "overlap"  each token writes a 2*patch block, tent-weighted and summed with neighbours (fix D)
+    coarse: str = "shuffle"
+    coarse_sub: int = 4           # bilinear only: values per token side (1 = one value per token)
+    # Cap on each step's logit update (track K1, docs/experiments/next_steps_loss_and_iteration.md):
+    # dy = dy_cap * tanh(dy / dy_cap), so one step can move a logit by at most dy_cap and later steps
+    # must continue the work. 0 = off (unchanged behaviour; checkpoints without the field load as 0).
+    dy_cap: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -64,6 +74,20 @@ class ImageConfig:
 
 
 @dataclass(frozen=True)
+class PointConfig:
+    """K7 point head (submission/point_head.py, docs/experiments/loop_improvement_plan.md): after the dense
+    update, each step re-reads a budget of its most uncertain pixels with richer per-point features.
+    Spatial refiner with image.use only. Off by default (checkpoints without the field load as off)."""
+    use: bool = False
+    budget: float = 0.02          # share of the pixels refined per step
+    hidden: int = 128
+    layers: int = 3               # MLP layers (the last is zero-initialized: identity at init)
+    patch: int = 5                # raw RGB window per point (odd)
+    oversample: int = 3           # training: oversample * n random candidates ...
+    beta: float = 0.75            # ... of which beta * n most uncertain are kept; the rest of the budget uniform
+
+
+@dataclass(frozen=True)
 class RefinerConfig:
     d: int = 256
     patch: int = 16
@@ -72,6 +96,7 @@ class RefinerConfig:
     core: CoreConfig = field(default_factory=CoreConfig)
     head: HeadConfig = field(default_factory=HeadConfig)
     image: ImageConfig = field(default_factory=ImageConfig)
+    point: PointConfig = field(default_factory=PointConfig)
 
 
 PRESETS = {
@@ -88,6 +113,14 @@ PRESETS = {
         memory=MemoryConfig(kind="spatial", channels=16, stride=4),
         core=CoreConfig(pos="rope", layers=6, heads=8, ff_mult=4),
         head=HeadConfig(kind="spatial"),
+        image=ImageConfig(use=True)),
+    # attempt11 (docs/experiments/attempt11_design.md): attempt10 with 4 core layers (as good as 6 on
+    # fold 0) and a seam-free coarse map (each token writes a 4x4 grid, upsampled bilinearly).
+    "attempt11": RefinerConfig(
+        tokenizer=TokenizerConfig(kind="split", fuse="concat"),
+        memory=MemoryConfig(kind="spatial", channels=16, stride=4),
+        core=CoreConfig(pos="rope", layers=4, heads=8, ff_mult=4),
+        head=HeadConfig(kind="spatial", coarse="bilinear", coarse_sub=4),
         image=ImageConfig(use=True)),
 }
 
@@ -142,7 +175,7 @@ def config_to_json(cfg):
 def config_from_json(text):
     raw = json.loads(text)
     sections = {"tokenizer": TokenizerConfig, "memory": MemoryConfig, "core": CoreConfig,
-                "head": HeadConfig, "image": ImageConfig}
+                "head": HeadConfig, "image": ImageConfig, "point": PointConfig}
     kwargs = {}
     for key, value in raw.items():
         if key in sections:
