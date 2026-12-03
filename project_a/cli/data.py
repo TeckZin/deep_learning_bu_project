@@ -197,6 +197,11 @@ def degrade_logits(logits, prob, patch=16):
 # and in road-like shapes.
 
 OFFGRID_KINDS = ("coarse", "unsure", "flip", "gaps", "strokes", "temp")
+# Edge-shifting kinds (track K2, after CascadePSP's dilated/eroded training masks): grow or shrink the road
+# by 1-4 px inside random blobs. Opt-in via --offgrid-kinds; the default mix above is unchanged.
+EDGE_KINDS = ("dilate", "erode")
+ALL_KINDS = OFFGRID_KINDS + EDGE_KINDS
+_NEED_TARGET = ("gaps", "strokes")
 
 
 def _soft_blobs(H, W, frac, device):
@@ -263,21 +268,44 @@ def offgrid_damage(y, kind, patch=16, target=None):
         return y * (1 - m) + y.abs() * random.uniform(0.5, 1.0) * m
     if kind == "temp":
         return y * random.uniform(0.3, 1.5)
-    raise ValueError(f"unknown off-grid kind {kind!r}; choose from {OFFGRID_KINDS}")
+    if kind in EDGE_KINDS:                                   # road edges move out (dilate) or in (erode) by r px
+        r = random.randint(1, 4)
+        k = 2 * r + 1
+        if kind == "dilate":
+            shifted = F.max_pool2d(y, k, stride=1, padding=r)
+        else:
+            shifted = -F.max_pool2d(-y, k, stride=1, padding=r)
+        m = _soft_blobs(H, W, random.uniform(0.3, 0.8), dev)   # local: different shifts in different places
+        return y * (1 - m) + shifted * m
+    raise ValueError(f"unknown off-grid kind {kind!r}; choose from {ALL_KINDS}")
 
 
-def degrade_logits_offgrid(logits, prob, patch=16, target=None):
+def degrade_logits_offgrid(logits, prob, patch=16, target=None, kinds=None, strength=(1.0, 1.0)):
     """Like degrade_logits (same probability per tile, refiner INPUT only, labels unchanged), but with
     off-grid kinds picked uniformly. 'gaps' and 'strokes' need the road target; without it they are
-    replaced by the other kinds."""
+    replaced by the other kinds.
+
+    kinds:    which kinds to draw from (default OFFGRID_KINDS; see also EDGE_KINDS).
+    strength: (lo, hi): each damaged tile gets s ~ U(lo, hi) and y + s * (damaged - y), so s = 0 leaves it
+              alone and s = 1 is the full damage (the default, unchanged behaviour). A range gives the refiner
+              inputs of many qualities (track K2, multi-strength corruption).
+    """
     if prob <= 0:
         return logits
-    kinds = OFFGRID_KINDS if target is not None else tuple(k for k in OFFGRID_KINDS
-                                                            if k not in ("gaps", "strokes"))
+    kinds = tuple(kinds) if kinds else OFFGRID_KINDS
+    unknown = [k for k in kinds if k not in ALL_KINDS]
+    if unknown:
+        raise ValueError(f"unknown off-grid kinds {unknown}; choose from {ALL_KINDS}")
+    if target is None:
+        kinds = tuple(k for k in kinds if k not in _NEED_TARGET) or ("unsure",)
+    lo, hi = strength
+    full = lo == 1.0 and hi == 1.0
     out = logits.clone()
     for i in range(logits.shape[0]):
         if random.random() >= prob:
             continue
         t = target[i:i + 1] if target is not None else None
-        out[i:i + 1] = offgrid_damage(out[i:i + 1], random.choice(kinds), patch, t)
+        y = out[i:i + 1]
+        damaged = offgrid_damage(y, random.choice(kinds), patch, t)
+        out[i:i + 1] = damaged if full else y + random.uniform(lo, hi) * (damaged - y)
     return out

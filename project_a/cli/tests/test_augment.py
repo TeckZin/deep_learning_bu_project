@@ -7,7 +7,7 @@ import unittest
 
 import torch
 
-from data import OFFGRID_KINDS, degrade_logits, degrade_logits_offgrid, offgrid_damage
+from data import ALL_KINDS, OFFGRID_KINDS, degrade_logits, degrade_logits_offgrid, offgrid_damage
 from train import build_parser
 
 P = 16
@@ -99,6 +99,81 @@ class OffGridTests(unittest.TestCase):
         self.assertEqual(p.parse_args(["--y0-aug-kind", "offgrid"]).y0_aug_kind, "offgrid")
         with self.assertRaises(SystemExit):
             p.parse_args(["--y0-aug-kind", "random"])
+
+
+class EdgeShiftAndStrengthTests(unittest.TestCase):
+    """Track K2: dilate/erode kinds and the damage-strength blend (--offgrid-kinds, --damage-strength)."""
+
+    def setUp(self):
+        random.seed(0)
+        torch.manual_seed(0)
+
+    def test_dilate_only_grows_road_and_erode_only_shrinks_it(self):
+        logits, target = road_tile()
+        road = int((logits > 0).sum())
+        for _ in range(10):
+            grown = offgrid_damage(logits, "dilate", P, target)
+            shrunk = offgrid_damage(logits, "erode", P, target)
+            self.assertTrue(bool((grown >= logits - 1e-6).all()))       # a max-pool blend never lowers a logit
+            self.assertTrue(bool((shrunk <= logits + 1e-6).all()))
+            self.assertGreater(int((grown > 0).sum()), road)
+            self.assertLess(int((shrunk > 0).sum()), road)
+
+    def test_edge_shift_is_a_few_pixels(self):
+        # Road pixels added by dilate lie within 4 px of the original road (r <= 4).
+        logits, target = road_tile()
+        for _ in range(10):
+            added = (offgrid_damage(logits, "dilate", P, target) > 0) & (logits <= 0)
+            near = torch.nn.functional.max_pool2d((logits > 0).float(), 9, stride=1, padding=4) > 0
+            self.assertTrue(bool((~added | near).all()))
+
+    def test_default_kinds_and_strength_are_unchanged(self):
+        logits, target = road_tile()
+        batch, targets = logits.repeat(16, 1, 1, 1), target.repeat(16, 1, 1, 1)
+        random.seed(1); torch.manual_seed(1)
+        a = degrade_logits_offgrid(batch, 0.7, P, targets)
+        random.seed(1); torch.manual_seed(1)
+        b = degrade_logits_offgrid(batch, 0.7, P, targets, kinds=OFFGRID_KINDS, strength=(1.0, 1.0))
+        torch.testing.assert_close(a, b)                                  # same RNG stream, same damage
+        self.assertNotIn("dilate", OFFGRID_KINDS)                         # B0's mix does not include K2 kinds
+
+    def test_strength_blends_between_input_and_full_damage(self):
+        # One tile per call (the blend draws s after the damage, so in a batch later tiles see a shifted stream).
+        logits, target = road_tile()
+        for seed in range(6):
+            random.seed(seed); torch.manual_seed(seed)
+            full = degrade_logits_offgrid(logits, 1.0, P, target)
+            random.seed(seed); torch.manual_seed(seed)
+            half = degrade_logits_offgrid(logits, 1.0, P, target, strength=(0.5, 0.5))
+            torch.testing.assert_close(half, logits + 0.5 * (full - logits))
+            none = degrade_logits_offgrid(logits, 1.0, P, target, strength=(0.0, 0.0))
+            torch.testing.assert_close(none, logits)
+
+    def test_kind_selection_and_errors(self):
+        logits, target = road_tile()
+        out = degrade_logits_offgrid(logits.repeat(4, 1, 1, 1), 1.0, P, target.repeat(4, 1, 1, 1),
+                                     kinds=("dilate", "erode"))
+        self.assertEqual(out.shape, (4, 1, 128, 128))
+        with self.assertRaises(ValueError):
+            degrade_logits_offgrid(logits, 1.0, P, target, kinds=("smudge",))
+        # without a target, road-only kinds fall back to 'unsure'
+        out = degrade_logits_offgrid(logits.repeat(3, 1, 1, 1), 1.0, P, None, kinds=("gaps",))
+        self.assertTrue(bool(torch.isfinite(out).all()))
+
+    def test_flags(self):
+        p = build_parser()
+        args = p.parse_args([])
+        self.assertIsNone(args.offgrid_kinds)                             # None: matches run.json of older runs
+        self.assertIsNone(args.damage_strength)
+        args = p.parse_args(["--offgrid-kinds", "coarse,unsure,flip,gaps,strokes,temp,dilate,erode",
+                             "--damage-strength", "0.25,1"])
+        self.assertEqual(args.offgrid_kinds, ALL_KINDS)
+        self.assertEqual(args.damage_strength, (0.25, 1.0))
+        self.assertEqual(p.parse_args(["--damage-strength", "0.5"]).damage_strength, (0.5, 0.5))
+        for bad in (["--offgrid-kinds", "dilate,smudge"], ["--damage-strength", "1,0.5"],
+                    ["--damage-strength", "-1,1"], ["--damage-strength", "x"]):
+            with self.assertRaises(SystemExit):
+                p.parse_args(bad)
 
 
 if __name__ == "__main__":

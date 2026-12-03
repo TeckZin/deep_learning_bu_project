@@ -49,8 +49,8 @@ from torch.utils.data import DataLoader
 from safetensors.torch import save_file
 
 from frozen_encoder import load_frozen_encoder
-from data import (DemoDataset, StressAugment, TileDataset, augment_tiles, degrade_logits, degrade_logits_offgrid,
-                  random_crops, subset_rows)
+from data import (ALL_KINDS, DemoDataset, StressAugment, TileDataset, augment_tiles, degrade_logits,
+                  degrade_logits_offgrid, random_crops, subset_rows)
 from evaluation import (DIAG_STEPS, VAL_KS, loop_diagnostics, print_diagnostics, print_val,
                         selection_score, validate)
 from losses import seg_loss, seg_terms
@@ -83,6 +83,9 @@ def unroll(model, features, initial_logits, steps, detach_y=False, damage=None):
         state, current = model.step(features, state, fed)
         outputs.append(current)
     return outputs
+def offgrid_options(args):
+    """--offgrid-kinds / --damage-strength as keyword arguments for data.degrade_logits_offgrid."""
+    return {"kinds": getattr(args, "offgrid_kinds", None), "strength": getattr(args, "damage_strength", None) or (1.0, 1.0)}
 
 
 def yt_damage(args, patch, target):
@@ -90,8 +93,28 @@ def yt_damage(args, patch, target):
     if args.yt_aug <= 0:
         return None
     if args.y0_aug_kind == "offgrid":
-        return lambda y: degrade_logits_offgrid(y, args.yt_aug, patch, target)
+        return lambda y: degrade_logits_offgrid(y, args.yt_aug, patch, target, **offgrid_options(args))
     return lambda y: degrade_logits(y, args.yt_aug, patch)
+def kind_list(text):
+    """argparse type for --offgrid-kinds: comma list of data.ALL_KINDS names."""
+    kinds = tuple(k.strip() for k in str(text).split(",") if k.strip())
+    bad = [k for k in kinds if k not in ALL_KINDS]
+    if not kinds or bad:
+        raise argparse.ArgumentTypeError(f"expected a comma list of {', '.join(ALL_KINDS)}; got {text!r}")
+    return kinds
+
+
+def strength_range(text):
+    """argparse type for --damage-strength: 'lo,hi' with 0 <= lo <= hi (or one number for both)."""
+    try:
+        parts = [float(x) for x in str(text).split(",")]
+    except ValueError:
+        parts = []
+    if len(parts) == 1:
+        parts *= 2
+    if len(parts) != 2 or not 0 <= parts[0] <= parts[1]:
+        raise argparse.ArgumentTypeError(f"expected lo,hi with 0 <= lo <= hi; got {text!r}")
+    return tuple(parts)
 
 
 def parse_step_weights(text, steps):
@@ -243,6 +266,12 @@ def build_parser():
     p.add_argument("--y0-aug-kind", choices=["grid", "offgrid"], default="grid",
                    help="grid: damage whole patch cells (attempt8-10); offgrid: blobs, gaps along true roads, "
                         "false road strokes and blur at random offsets (data.degrade_logits_offgrid)")
+    p.add_argument("--offgrid-kinds", type=kind_list, default=None,
+                   help="offgrid only: comma list of damage kinds to draw from (default: the six of attempt11, "
+                        "data.OFFGRID_KINDS). Add dilate,erode for edge-shifting damage (track K2)")
+    p.add_argument("--damage-strength", type=strength_range, default=None,
+                   help="offgrid only: lo,hi; each damaged tile is blended y + s*(damaged - y), s ~ U(lo, hi) "
+                        "(default 1,1 = full damage as before), e.g. 0.25,1 for inputs of many qualities (K2)")
     p.add_argument("--detach-y", action="store_true",
                    help="Do not backpropagate through the fed-back answer y_t (RAFT-style)")
     p.add_argument("--resume", type=Path, help="refiner.resume.pt written by a previous run")
@@ -478,7 +507,8 @@ def main(argv=None):
                 features, initial_logits, target, valid, args.crop, model.patch)
             model.pos_offset = offsets                                        # true crop position
             if args.y0_aug_kind == "offgrid":
-                refiner_in = degrade_logits_offgrid(initial_logits, args.y0_aug, model.patch, target)
+                refiner_in = degrade_logits_offgrid(initial_logits, args.y0_aug, model.patch, target,
+                                                    **offgrid_options(args))
             else:
                 refiner_in = degrade_logits(initial_logits, args.y0_aug, model.patch)
             with torch.autocast(device.type, dtype=torch.bfloat16, enabled=use_amp):
