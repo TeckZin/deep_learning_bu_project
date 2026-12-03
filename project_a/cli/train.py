@@ -53,16 +53,16 @@ from data import (ALL_KINDS, DemoDataset, StressAugment, TileDataset, augment_ti
                   degrade_logits_offgrid, random_crops, subset_rows)
 from evaluation import (DIAG_STEPS, VAL_KS, loop_diagnostics, print_diagnostics, print_val,
                         selection_score, validate)
-from losses import seg_loss, seg_terms
+from losses import no_harm_loss, seg_loss, seg_terms
 from splits import DEFAULT_FOLDS, default_data_root, fold_plan, read_folds
-from submission.config import ACTIVE, apply_overrides, config_to_json, get_config
+from submission.config import ACTIVE, apply_overrides, config_from_json, config_to_json, get_config
 from submission.image import ImagePackedBase
 from submission.model import build_refiner
 
 CORE_LIMIT, TOTAL_LIMIT = 5_000_000, 10_000_000      # proposed caps from the handout
 
 
-def unroll(model, features, initial_logits, steps, detach_y=False, damage=None):
+def unroll(model, features, initial_logits, steps, detach_y=False, damage=None, warm=0, inputs=None):
     """Same loop as inference: initialize once, then call step() K times.
 
     detach_y=True (RAFT-style): the fed-back answer y_t is treated as a constant input,
@@ -71,18 +71,39 @@ def unroll(model, features, initial_logits, steps, detach_y=False, damage=None):
     damage (training only, --yt-aug): a function y -> damaged y. If given, it is applied to the input of
     ONE random later step (y_t fed into step t+1, t = 1..K-1), so later steps also get errors to repair.
     The returned outputs (and their losses) are the model's own, undamaged answers.
+    warm (training only, --nograd-steps, track K3): run this many steps first under no_grad (TRM-style
+    warm-up), detach z and y, then the `steps` returned outputs are loop positions warm+1 .. warm+steps.
+    The model is the same; it is just trained on mid-loop states it produced itself.
+    inputs: optional list; filled with the (detached) y_t handed to each returned step (--no-harm-weight).
     """
     state = model.initialize(features, initial_logits)
     current = initial_logits
+    if warm > 0:
+        with torch.no_grad():
+            for _ in range(warm):
+                state, current = model.step(features, state, current)
+        state, current = state.detach(), current.detach()
     damaged_at = random.randint(1, steps - 1) if damage is not None and steps > 1 else None
     outputs = []
     for t in range(steps):
         fed = current.detach() if detach_y else current
         if t == damaged_at:
             fed = damage(fed)
+        if inputs is not None:
+            inputs.append(fed.detach())
         state, current = model.step(features, state, fed)
         outputs.append(current)
     return outputs
+
+
+def warmup_steps(args):
+    """K3: number of no-grad warm-up steps for this batch (0 = start from y0 as at inference).
+    Draws no random numbers when --nograd-steps is 0, so runs without it are unchanged."""
+    if args.nograd_steps <= 0 or random.random() >= args.nograd_prob:
+        return 0
+    return random.randint(1, args.nograd_steps)
+
+
 def offgrid_options(args):
     """--offgrid-kinds / --damage-strength as keyword arguments for data.degrade_logits_offgrid."""
     return {"kinds": getattr(args, "offgrid_kinds", None), "strength": getattr(args, "damage_strength", None) or (1.0, 1.0)}
@@ -95,6 +116,8 @@ def yt_damage(args, patch, target):
     if args.y0_aug_kind == "offgrid":
         return lambda y: degrade_logits_offgrid(y, args.yt_aug, patch, target, **offgrid_options(args))
     return lambda y: degrade_logits(y, args.yt_aug, patch)
+
+
 def kind_list(text):
     """argparse type for --offgrid-kinds: comma list of data.ALL_KINDS names."""
     kinds = tuple(k.strip() for k in str(text).split(",") if k.strip())
@@ -179,7 +202,7 @@ def grad_cosines(model, loss_a, loss_b):
 def history_columns(steps, modules):
     """Fixed history.csv header, so rows written before and after a resume line up."""
     columns = ["epoch", "lr", "train_loss", "train_y0", "train_input"]
-    columns += [f"train_y{i}" for i in range(1, steps + 1)]
+    columns += [f"train_y{i}" for i in range(1, steps + 1)] + ["train_noharm", "train_warm"]
     columns += [f"grad_{name}" for name in modules] + ["grad_total", "clip_rate"]
     columns += [f"cos_topo_pix_{g}" for g in COS_GROUPS]                 # --log-grad-cos (empty when off)
     for k in VAL_KS:
@@ -274,6 +297,14 @@ def build_parser():
                         "(default 1,1 = full damage as before), e.g. 0.25,1 for inputs of many qualities (K2)")
     p.add_argument("--detach-y", action="store_true",
                    help="Do not backpropagate through the fed-back answer y_t (RAFT-style)")
+    p.add_argument("--nograd-steps", type=int, default=0, metavar="J",
+                   help="K3 (TRM-style): with probability --nograd-prob, run j ~ U{1..J} steps under no_grad first, "
+                        "detach, then the usual --steps steps with gradient and loss (0 = off)")
+    p.add_argument("--nograd-prob", type=float, default=0.5,
+                   help="Share of batches that get the no-grad warm-up (the rest start from y0, as at inference)")
+    p.add_argument("--no-harm-weight", type=float, default=0.0,
+                   help="Extra loss on pixels a step makes WORSE: mean relu(BCE(y_t+1) - BCE(y_t)) over valid "
+                        "pixels, y_t = the answer the step was handed (a constant); summed with the step weights")
     p.add_argument("--resume", type=Path, help="refiner.resume.pt written by a previous run")
     p.add_argument("--steps", type=int, default=4, choices=range(1, 9), metavar="K",
                    help="Unrolled steps during training (loss on every step)")
@@ -362,6 +393,14 @@ def check_run_dir(run_file, record, args, p, resume_path):
         return
     old = json.loads(run_file.read_text())
     new = json.loads(json.dumps(record))                   # same types as the saved file
+    if isinstance(old.get("refiner_cfg"), dict):
+        # Config fields added later (e.g. head.dy_cap) are missing from older run.json files: fill them with
+        # their defaults so a run started by older code can still be resumed by newer code.
+        old["refiner_cfg"] = json.loads(json.dumps(asdict(config_from_json(json.dumps(old["refiner_cfg"])))))
+    for key in set(new) - set(old):                        # flags added later (e.g. --nograd-steps): their default
+        default = p.get_default(key)
+        if default is not None:
+            old[key] = json.loads(json.dumps(str(default) if isinstance(default, Path) else default))
     diff = sorted(k for k in set(old) | set(new) if k not in VOLATILE_KEYS and old.get(k) != new.get(k))
     if diff:
         p.error(f"{run_file.parent} already holds a run with different settings ({', '.join(diff)}); "
@@ -491,7 +530,7 @@ def main(argv=None):
         model.train()
         if device.type == "cuda":
             torch.cuda.reset_peak_memory_stats()
-        total = base_total = in_total = 0.0
+        total = base_total = in_total = harm_total = warm_total = 0.0
         step_totals = [0.0] * args.steps                   # loss of y1 .. yK
         grad_totals, grad_norm_total, clipped = {name: 0.0 for name in modules}, 0.0, 0
         cos_sums, cos_counts = {g: 0.0 for g in COS_GROUPS}, {g: 0 for g in COS_GROUPS}
@@ -511,11 +550,19 @@ def main(argv=None):
                                                     **offgrid_options(args))
             else:
                 refiner_in = degrade_logits(initial_logits, args.y0_aug, model.patch)
+            warm = warmup_steps(args)
+            fed = [] if args.no_harm_weight > 0 else None
             with torch.autocast(device.type, dtype=torch.bfloat16, enabled=use_amp):
                 outputs = unroll(model, features, refiner_in, args.steps, args.detach_y,
-                                 damage=yt_damage(args, model.patch, target))
+                                 damage=yt_damage(args, model.patch, target), warm=warm, inputs=fed)
             step_losses = [seg_loss(y, target, valid, *loss_args) for y in outputs]
             loss = sum(w * l for w, l in zip(weights, step_losses))
+            warm_total += warm
+            if fed is not None:
+                harm = sum(w * no_harm_loss(y, x, target, valid, args.pos_weight)
+                           for w, y, x in zip(weights, outputs, fed))
+                loss = loss + args.no_harm_weight * harm
+                harm_total += harm.item()
             opt.zero_grad(set_to_none=True)
             iteration += 1
             if args.log_grad_cos > 0 and iteration % args.log_grad_cos == 0:
@@ -549,7 +596,9 @@ def main(argv=None):
         print(f"epoch {epoch + 1}/{args.epochs}: loss {total / n:.4f}, "
               f"lr {sched.get_last_lr()[0]:.2e}{peak}", flush=True)
         print("  train loss by step:  y0 " + f"{base_total / n:.4f} (input {in_total / n:.4f})"
-              + "".join(f" | y{i + 1} {s / n:.4f}" for i, s in enumerate(step_totals)), flush=True)
+              + "".join(f" | y{i + 1} {s / n:.4f}" for i, s in enumerate(step_totals))
+              + (f" | no-harm {harm_total / n:.5f}" if args.no_harm_weight > 0 else "")
+              + (f" | mean warm-up {warm_total / n:.2f} steps" if args.nograd_steps > 0 else ""), flush=True)
         print("  grad norm:  " + " | ".join(f"{name} {g / n:.3f}" for name, g in grad_totals.items())
               + f" | total {grad_norm_total / n:.3f}, clipped {100 * clipped / n:.0f}% of iterations", flush=True)
         cos_means = {g: cos_sums[g] / cos_counts[g] for g in COS_GROUPS if cos_counts[g]}
@@ -560,6 +609,8 @@ def main(argv=None):
         row = {"epoch": epoch + 1, "lr": sched.get_last_lr()[0], "train_loss": total / n,
                "train_y0": base_total / n, "train_input": in_total / n,
                **{f"train_y{i + 1}": s / n for i, s in enumerate(step_totals)},
+               "train_noharm": harm_total / n if args.no_harm_weight > 0 else None,
+               "train_warm": warm_total / n,
                **{f"grad_{name}": g / n for name, g in grad_totals.items()},
                "grad_total": grad_norm_total / n, "clip_rate": clipped / n,
                **{f"cos_topo_pix_{g}": c for g, c in cos_means.items()}}

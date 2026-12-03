@@ -131,3 +131,18 @@ def seg_loss(logits, target, valid, pos_weight=1.0, dice_weight=1.0, edge_weight
     if biou_weight > 0 and has_road:
         loss = loss + biou_weight * soft_biou_loss(logits, target, valid)
     return loss
+
+
+def no_harm_loss(logits, previous, target, valid, pos_weight=1.0):
+    """--no-harm-weight (loop improvement plan, step 3): mean over valid pixels of relu(BCE(y_t+1) - BCE(y_t)).
+
+    previous = y_t, the answer the step was handed, treated as a constant. Only pixels whose per-pixel
+    loss went UP pay, so this adds gradient exactly where a step made things worse (a pixel flipped from
+    right to wrong, or lost confidence in the right answer). Pixels it improved or left alone cost nothing.
+    """
+    logits, previous = logits.float(), previous.detach().float()
+    valid = valid.float()
+    pw = torch.tensor(pos_weight, device=logits.device)
+    now = F.binary_cross_entropy_with_logits(logits, target, reduction="none", pos_weight=pw)
+    before = F.binary_cross_entropy_with_logits(previous, target, reduction="none", pos_weight=pw)
+    return (F.relu(now - before) * valid).sum() / valid.sum().clamp_min(1.0)

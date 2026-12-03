@@ -8,7 +8,7 @@ import numpy as np
 from scipy.ndimage import binary_erosion
 import torch
 
-from losses import seg_loss, soft_biou_loss, soft_iou_loss
+from losses import no_harm_loss, seg_loss, soft_biou_loss, soft_iou_loss
 
 BIG = 50.0                                     # logit so large that sigmoid is exactly 0 / 1 in fp32
 
@@ -76,6 +76,33 @@ class SoftLosses(unittest.TestCase):
                 fn(logits, target, self.valid).backward()
                 self.assertTrue(torch.isfinite(logits.grad).all())
                 self.assertLess(logits.grad.abs().max().item(), 1.0)
+
+
+class NoHarm(unittest.TestCase):
+    def setUp(self):
+        self.target = torch.tensor([[[[1.0, 1.0, 0.0, 0.0]]]])
+        self.valid = torch.ones_like(self.target)
+        self.prev = torch.tensor([[[[2.0, -1.0, -2.0, 1.0]]]])      # right, wrong, right, wrong
+
+    def test_zero_when_nothing_gets_worse(self):
+        self.assertEqual(float(no_harm_loss(self.prev, self.prev, self.target, self.valid)), 0.0)
+        better = torch.tensor([[[[3.0, 2.0, -3.0, -2.0]]]])
+        self.assertEqual(float(no_harm_loss(better, self.prev, self.target, self.valid)), 0.0)
+
+    def test_gradient_only_on_pixels_made_worse(self):
+        y = torch.tensor([[[[-1.0, 0.0, -2.0, 0.0]]]], requires_grad=True)   # pixel 0 flips right -> wrong
+        loss = no_harm_loss(y, self.prev, self.target, self.valid)
+        self.assertGreater(float(loss), 0.0)
+        loss.backward()
+        g = y.grad[0, 0, 0]
+        self.assertLess(float(g[0]), 0.0)                          # push pixel 0 back up toward road
+        self.assertTrue(torch.all(g[1:] == 0))                     # improved / unchanged pixels: no gradient
+        self.assertIsNone(self.prev.grad)
+
+    def test_invalid_pixels_ignored(self):
+        worse = -self.prev
+        valid = torch.zeros_like(self.target)
+        self.assertEqual(float(no_harm_loss(worse, self.prev, self.target, valid)), 0.0)
 
 
 class SegLossCompat(unittest.TestCase):
