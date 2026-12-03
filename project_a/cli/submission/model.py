@@ -8,6 +8,7 @@ Everything the refiner needs is inside submission/ (shipped as one package):
     output_heads.py  grid tokens -> full-resolution correction dy     doc stages 12-13
     pos.py           2D position codes (additive sinusoidal, RoPE)
     image.py         the image packed into f, and the image CNN used inside the loop
+    point_head.py    K7: a budget of the most uncertain pixels re-read with richer features (point.use)
 
 Two refiner classes, picked by memory.kind:
     "slots"    Refiner          z = memory tokens next to the grid in the core (attempt6, attempt7)
@@ -40,6 +41,7 @@ from .core import Core
 from .image import ImageCNN, packed_channels, unpack_image
 from .memory import MEMORIES, SpatialMemory
 from .output_heads import HEADS, SpatialHead
+from .point_head import PointHead
 from .pos import rope2d
 from .tokenizers import TOKENIZERS, SplitTokenizer
 
@@ -47,8 +49,8 @@ from .tokenizers import TOKENIZERS, SplitTokenizer
 class Refiner(nn.Module):
     def __init__(self, c_in, cfg) -> None:
         super().__init__()
-        if cfg.image.use or cfg.core.pos != "add":
-            raise ValueError("The slots refiner supports neither image.use nor RoPE; use memory.kind=spatial")
+        if cfg.image.use or cfg.core.pos != "add" or cfg.point.use:
+            raise ValueError("The slots refiner supports neither image.use, RoPE nor point.use; use memory.kind=spatial")
         self.cfg = cfg
         self.patch = cfg.patch
         c = cfg.core
@@ -86,6 +88,7 @@ class SpatialRefiner(nn.Module):
             tokens    = core(tokens, rope)                    # ONE core call
             dy, z_t+1 = Head(tokens, y_t, z_t, E)
             y_t+1     = y_t + dy
+            y_t+1     = PointHead(y_t+1, tokens, x, E, image, z_t+1)   # point.use only (K7)
 
     c_in counts every channel of f, packed image included (base.feature_channels).
     """
@@ -110,6 +113,9 @@ class SpatialRefiner(nn.Module):
         self.core = Core(cfg.d, c.heads, c.layers, dim_ff=c.ff_mult * cfg.d, dropout=c.dropout,
                          mode=c.mode, pos=c.pos)
         self.head = SpatialHead(cfg.d, cfg.patch, cfg.head, c_edges, m.channels)
+        if cfg.point.use and not cfg.image.use:
+            raise ValueError("point.use needs image.use (the point head reads the image)")
+        self.points = PointHead(cfg.d, c_x, c_edges, m.channels, cfg.point) if cfg.point.use else None
         self.pos_offset = None
 
     def split_features(self, features):
@@ -138,7 +144,10 @@ class SpatialRefiner(nn.Module):
             rope = rope2d(h, w, self.cfg.d // self.cfg.core.heads, tokens.device, self.pos_offset)
         tokens = self.core(tokens, rope)                                 # ONE core call
         dy, next_state = self.head(tokens, h, w, previous_logits, state, edges)
-        return next_state, previous_logits + dy
+        y = previous_logits + dy
+        if self.points is not None:
+            y = self.points(y, tokens, h, w, x, edges, image, next_state)
+        return next_state, y
 
 
 def build_refiner(feature_channels, cfg=None):
