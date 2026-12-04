@@ -119,6 +119,10 @@ sharpening a one-shot prediction. Its limits for iteration:
 
 ### Where else it can go
 
+The early read is available with `--set point.pre_use=true`. Use `--set point.use=false` for
+**b0-k7e (Early Point Read Refiner)** and `--set point.use=true` for **b0-k7el (Early and Late Points)**.
+Compare both on fold 0, seeds 0 and 1, using the same training recipe as K2b (Variable Strength Damage Refiner).
+
 | Placement | What changes | For | Against |
 |---|---|---|---|
 | **A. Late** (current, `b0-k7`) | Stage 6 as above | Pixel-exact; simplest | Fine detail never informs reasoning or memory; a sharpening step more than an iteration step |

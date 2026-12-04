@@ -126,9 +126,72 @@ class PointHeadInModel(unittest.TestCase):
         self.assertEqual(asdict(cfg), asdict(get_config("attempt11")))
 
     def test_slots_refiner_rejects_point(self):
-        cfg = apply_overrides(get_config("attempt7"), ["point.use=true"])
-        with self.assertRaises(ValueError):
-            build_refiner(C_X, cfg)
+        for flag in ("point.use", "point.pre_use"):
+            with self.subTest(flag=flag), self.assertRaises(ValueError):
+                cfg = apply_overrides(get_config("attempt7"), [f"{flag}=true"])
+                build_refiner(C_X, cfg)
+
+    def test_existing_late_checkpoint_loads_without_early_reader(self):
+        late, cfg = make()
+        raw = json.loads(config_to_json(cfg))
+        del raw["point"]["pre_use"]
+        old_cfg = config_from_json(json.dumps(raw))
+        rebuilt = build_refiner(C_X + packed_channels(cfg), old_cfg)
+        rebuilt.load_state_dict(late.state_dict(), strict=True)
+        self.assertIsNone(rebuilt.pre_points)
+        self.assertIsNotNone(rebuilt.points)
+
+
+class EarlyPointReaderInModel(unittest.TestCase):
+    def test_point_counts_follow_incoming_mask_and_complete_patch_grid(self):
+        model, cfg = make(["point.pre_use=true", "point.use=false", "point.budget=0.003"])
+        f, _ = inputs(cfg, B=1, h=2, w=2)
+        y = torch.full((1, 1, 35, 37), 5.0)
+        y[..., 32:, :] = 0
+        y[..., :, 32:] = 0
+        y[0, 0, 2, 18], y[0, 0, 15, 31], y[0, 0, 18, 2] = 0.1, -0.2, 0.3
+        with torch.no_grad():
+            model.pre_points.project.weight[0, -1] = 1
+            received = []
+            with model.core.register_forward_pre_hook(lambda _, args: received.append(args[0])):
+                z = model.initialize(f, y)
+                model.step(f, z, y)
+                model.pre_points = None
+                model.step(f, z, y)
+        difference = received[0] - received[1]
+        expected = torch.zeros_like(difference)
+        expected[0, :, 0] = torch.tensor([0., 2., 1., 0.])
+        torch.testing.assert_close(difference, expected)
+
+    def test_early_projection_gets_gradient_and_starts_as_identity(self):
+        model, cfg = make(["point.pre_use=true", "point.use=false"])
+        baseline, _ = make(["point.use=false"])
+        f, y0 = inputs(cfg, B=1, h=2, w=2)
+        z = model.initialize(f, y0)
+        next_z, y = model.step(f, z, y0)
+        with torch.no_grad():
+            base_z, base_y = baseline.step(f, z, y0)
+        torch.testing.assert_close(next_z, base_z, rtol=0, atol=0)
+        torch.testing.assert_close(y, base_y, rtol=0, atol=0)
+        y.square().mean().backward()
+        self.assertGreater(float(model.pre_points.project.weight.grad.abs().sum()), 0.0)
+
+    def test_two_pass_prefix_matches_four_with_early_only_and_both(self):
+        for late in ("false", "true"):
+            with self.subTest(late=late), torch.no_grad():
+                model, cfg = make(["point.pre_use=true", f"point.use={late}"])
+                torch.nn.init.normal_(model.pre_points.project.weight, std=0.02)
+                if model.points is not None:
+                    torch.nn.init.normal_(model.points.out.weight, std=0.02)
+                f, y0 = inputs(cfg, B=1, h=2, w=2)
+                prefixes = []
+                for passes in (2, 4):
+                    z, y = model.initialize(f, y0), y0
+                    for i in range(passes):
+                        z, y = model.step(f, z, y)
+                        if i == 1:
+                            prefixes.append((z, y))
+                torch.testing.assert_close(prefixes[0], prefixes[1], rtol=0, atol=0)
 
 
 if __name__ == "__main__":

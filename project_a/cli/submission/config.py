@@ -75,16 +75,15 @@ class ImageConfig:
 
 @dataclass(frozen=True)
 class PointConfig:
-    """K7 point head (submission/point_head.py, docs/experiments/loop_improvement_plan.md): after the dense
-    update, each step re-reads a budget of its most uncertain pixels with richer per-point features.
-    Spatial refiner with image.use only. Off by default (checkpoints without the field load as off)."""
-    use: bool = False
-    budget: float = 0.02          # share of the pixels refined per step
+    """Optional point reads in the spatial refiner with image.use enabled."""
+    use: bool = False             # late head: correct selected logits after the dense update
+    budget: float = 0.02          # share of eligible pixels sampled by each enabled head per step
     hidden: int = 128
-    layers: int = 3               # MLP layers (the last is zero-initialized: identity at init)
+    layers: int = 3               # MLP layers including the zero-initialized output projection
     patch: int = 5                # raw RGB window per point (odd)
     oversample: int = 3           # training: oversample * n random candidates ...
     beta: float = 0.75            # ... of which beta * n most uncertain are kept; the rest of the budget uniform
+    pre_use: bool = False         # early head: enrich patch tokens before attention
 
 
 @dataclass(frozen=True)
