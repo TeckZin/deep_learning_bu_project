@@ -92,3 +92,56 @@ Batch jobs set `ROADSEG_DATA`, `TORCH_HOME` and the env themselves (`jobs/common
   python3 -m venv $TEAM/envs/dl_env && source $TEAM/envs/dl_env/bin/activate
   pip install -r project_a/cli/requirements.txt
   ``` Training: README section 9 or `bash jobs/cv.sh <experiment> 0`.
+
+## Submitting training runs
+
+From `project_a/cli` in your clone. Recipes and their flags: [`experiments/attempt11_design.md`](experiments/attempt11_design.md)
+("Current recipe: B0 and K2b").
+
+```bash
+# Several seeds of one recipe. NAME = a short label for what YOU are testing (e.g. lr1e4, nodice),
+# new for every experiment: reusing one of your own names resumes that old run instead of starting fresh.
+NAME=myexp
+for s in 1 2 3; do
+  qsub -N $NAME-s$s jobs/train.sh attempt11 0 --seed $s \
+    --dice-weight 0.25 --cldice-weight 0 --damage-strength 0.25,1 \
+    --run $USER-attempt11-$NAME-s$s
+done
+
+qstat -u $USER                      # your queued / running jobs
+qgpus                               # free GPUs (jobs can still wait 20-40 min with GPUs free)
+tail -f logs/$NAME-s1.<JOBID>.log   # live log
+qacct -j <JOBID>                    # wall time and exit status once it ends
+```
+
+What each part means:
+
+| Argument | Meaning |
+|---|---|
+| `qsub -N $NAME-s$s` | Submit a batch job; `-N` is the job name shown by `qstat` and used for the log file `logs/<name>.<JOBID>.log`. GPU, time (12 h) and CPU requests are in the header of `jobs/train.sh`. |
+| `jobs/train.sh attempt11 0` | Experiment file `experiments/attempt11.json` (the base settings), validation fold 0. Fold 0 also scores the stress set, i.e. the leaderboard-style score. Every flag after these two is passed to `train.py` and overrides the file. |
+| `--seed $s` | Random seed (weights init, data order, augmentations). Same flags + different seeds = how noisy a result is. |
+| `--dice-weight 0.25` | Weight of the Dice loss, added to the edge-weighted BCE (the file sets `edge_weight 4`: BCE x4 within 3 px of a road edge). |
+| `--cldice-weight 0` | Turns off the soft-clDice loss (the file has 0.2). It teaches 1-px holes that inflate clDice and hurt Boundary IoU. |
+| `--damage-strength 0.25,1` | How strongly the refiner's input y0 is damaged in training: each damaged tile becomes `y + s*(damaged - y)` with `s ~ U(0.25, 1)`, so the refiner sees inputs of many qualities. Default `1,1` = always full damage. |
+| `--run $USER-attempt11-$NAME-s$s` | Output folder `weights/<run>/fold0/`. Must be unique per seed and per person: if it already has a checkpoint, the job **resumes** it instead of starting fresh. |
+
+These three flags are the current best recipe ("K2b", 59.74 on fold 0). To test your own idea, keep them and add or
+change one flag; `python train.py --help` lists them all, and `--set key=value` changes an architecture setting
+(e.g. `--set core.layers=6`).
+
+- A job that lands on an RTX PRO 6000 Blackwell node fails with "no kernel image" (the env lacks sm_120): resubmit it.
+- Don't edit `train.py` while your jobs are queued: each job reads it when it starts.
+- Re-submitting the same line continues from the last epoch; it does not start over.
+
+## Training and validation curves
+
+Each run writes `weights/<run>/fold<F>/history.csv`: one row per epoch with the training loss per step, and on
+validation epochs the validation loss and quality / IoU / clDice / BIoU per K, plus loop diagnostics.
+
+```bash
+python curves.py --history weights/$USER-attempt11-myexp-s1/fold0/history.csv \
+    --out ../../docs/experiments/myexp_s1_curves --title "myexp seed 1, fold 0"
+```
+`curves.py` writes SVG charts and a README.md for one run. There is no seed-comparison script yet: compare seeds
+from the last rows of each `history.csv`, or from their `curves.py` galleries side by side.
