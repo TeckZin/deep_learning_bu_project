@@ -65,7 +65,7 @@ for SEED in 0 1; do
           --out weights/reeval_$NAME --runs $NAME-ema=$RUN:refiner_ema)
   # 5. Leaderboard bundle from the EMA weights (~0.1 GPU-h)
   S5=$(qsub "${H[@]}" -N export-$NAME $DIAG/export.sh weights/$RUN/fold0/refiner_ema.safetensors \
-          /projectnb/ec523kb/projects/CowenZeollaZinTan/submissions/attempt11_${NAME//-/_}_e80_ema_fold0)
+          /projectnb/ec523kb/projects/CowenZeollaZinTan/submissions/attempt11_${TAG//-/_}_e80${SUF//-/_}_ema_fold0)
   echo "$NAME  run=$RUN  train=$TRAIN  seams=$S1 flips=$S2 ksweep=$S3 reeval=$S4 export=$S5"
 done
 ```
