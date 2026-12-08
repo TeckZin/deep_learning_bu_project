@@ -1,16 +1,16 @@
-# Training curves: attempt11-k2b-unetmid-e80, fold 0 (epoch 11)
+# Training curves: attempt11-k2b-unetmid-e80, fold 0
 
 Made by `project_a/cli/curves.py` from the run's `history.csv`. Validation runs on the whole held-out fold every few epochs (the points); training values are epoch means. Quality = 0.5 IoU + 0.3 clDice + 0.2 Boundary IoU, in percent, counted over all pixels of the fold.
 
-Last validation: epoch 10. Best K=4 quality: epoch 10.
+Last validation: epoch 80. Best K=4 quality: epoch 70.
 
-| Epoch 10 | K=0 (H0) | K=1 | K=2 | K=4 |
+| Epoch 80 | K=0 (H0) | K=1 | K=2 | K=4 |
 |---|---|---|---|---|
-| Quality | 55.6 | 57.3 | 57.5 | 57.4 |
-| IoU | 63.8 | 64.9 | 65.2 | 65 |
-| clDice | 72.4 | 73.4 | 73.3 | 73.2 |
-| Boundary IoU | 10.1 | 14.4 | 14.6 | 14.6 |
-| Loss | 0.267 | 0.232 | 0.231 | 0.231 |
+| Quality | 55.6 | 59.3 | 60 | 60.2 |
+| IoU | 63.8 | 66.9 | 67.3 | 67.6 |
+| clDice | 72.4 | 75.3 | 76.3 | 76.5 |
+| Boundary IoU | 10.1 | 16.5 | 17.2 | 17.5 |
+| Loss | 0.267 | 0.219 | 0.216 | 0.214 |
 
 ## Validation quality
 
@@ -42,17 +42,17 @@ Per step t on the first 50 validation tiles, run for 8 steps (past the trained K
 
 ![Loop diagnostics](loop.svg)
 
-Loop diagnostics at epoch 10:
+Loop diagnostics at epoch 80:
 
 | Step t | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|
-| Loss | 0.199 | 0.199 | 0.198 | 0.198 | 0.199 | 0.2 | 0.201 | 0.202 |
-| Mean abs dy | 1.368 | 0.344 | 0.15 | 0.128 | 0.153 | 0.157 | 0.15 | 0.145 |
-| Mean abs dz | 0.457 | 0.18 | 0.104 | 0.055 | 0.03 | 0.02 | 0.013 | 9.4e-03 |
-| Gate u | 0.491 | 0.491 | 0.496 | 0.496 | 0.495 | 0.494 | 0.494 | 0.493 |
+| Loss | 0.18 | 0.176 | 0.176 | 0.176 | 0.176 | 0.177 | 0.177 | 0.177 |
+| Mean abs dy | 2.995 | 1.662 | 0.768 | 0.583 | 0.439 | 0.493 | 0.478 | 0.508 |
+| Mean abs dz | 0.512 | 0.242 | 0.167 | 0.118 | 0.085 | 0.061 | 0.051 | 0.041 |
+| Gate u | 0.472 | 0.501 | 0.469 | 0.454 | 0.448 | 0.446 | 0.445 | 0.443 |
 
 Quality on the same 50 tiles:
 
 | K=4 | K=8 | K=4, z reset every step | K=4, y0 fed back instead of y_t |
 |---|---|---|---|
-| 60.5 | 59.9 | 46.6 | 58 |
+| 65 | 65 | 63.3 | 62.5 |
