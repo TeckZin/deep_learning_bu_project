@@ -52,7 +52,7 @@ K2b (40 ep, 4 steps)               59.73
 | ViT-L | encoder ViT-S → ViT-L (+own H0, +177k) | s0 62.36 raw / 62.41 EMA; s1 ep60 K4 61.94 (final: fill in); **candidate** (s0, s1) |
 | ViT-L + imglr3 | both | s0 ETA ~07:45 Dec 8; s1 held until ~05:30; **candidate** if it beats ViT-L |
 | unetmid | flat trunk → mid U-Net (+217k) | done, 2 seeds (60.96 raw-best / 60.91 EMA ep80); **comparison point for U-Net SPADE** (SPADE = unetmid + image.cond=spade, one change) |
-| U-Net SPADE | image.cond=spade (+49k) | s0 ep50 EMA K4, par with unetmid; to ep80 ~00:45, no s1; **candidate** |
+| U-Net SPADE | image.cond=spade (+49k) | s0 ep50 EMA K4, par with unetmid; to ep80 ~00:45; s1 9153640 (~11:30 Dec 8); **candidate** |
 | P1 | T2 + unetmid | s0 only, below both parents |
 
 - Siblings (T2 vs unetmid, ViT-L vs unetmid) differ in two factors: not ablations of each other.
@@ -69,14 +69,14 @@ K2b (40 ep, 4 steps)               59.73
 | 3 | **Release ViT-L+imglr3 s1** (`qrls 9148685`) once the talk diags have started | ~05:30 Dec 8 → lands ~18:00–19:00 | leaderboard candidate |
 | 4 | **Examples** on the presented checkpoint (random per-tile, `--tiles`, `--ids`) | Dec 8 after the choice | qualitative proof |
 | 5 | **Leaderboard exports** (§4) | Dec 8–9 | entries |
-| 6 | U-Net SPADE s0 to ep80; its seams/flips at -p −1 | ~00:45 Dec 8 | motivation slide; candidate (§4) |
+| 6 | U-Net SPADE s0 to ep80 + s1 (9153640); seams/flips at -p 0 (s0 9153752/53, s1 9153758/59) | ~00:45 Dec 8 | motivation slide; candidate (§4) |
 
-**Dropped:** ViT-L one-step (and any further one-step run), retrained no-feedback control (not launched by 14:00: disclose), maps, skrec, P1 s1, SPADE s1, ViT-L + U-Net, extra seeds.
+**Dropped:** ViT-L one-step (and any further one-step run), retrained no-feedback control (not launched by 14:00: disclose), maps, skrec, P1 s1, ViT-L + U-Net, extra seeds.
 **Keep, cheap:** re-eval G1 (done: runs/reeval_s{0,1}), progression panel G2.
 
 ## 4. Leaderboard (3 blind entries, due Dec 9 midnight)
 
-- Candidates: ViT-L s0 EMA, ViT-L s1 EMA, presented ViT-S EMA, U-Net SPADE EMA (1 seed). Unetmid is not an entry, but it is the reference for judging SPADE: compare SPADE s0 ep80 EMA with unetmid s0 EMA (same seed) and the unetmid 2-seed mean 60.91, including clDice (unetmid deleted thin roads at K1). ViT-L+imglr3 (if s0/s1 beat ViT-L on fold 0) can replace a ViT-L entry.
+- Candidates: ViT-L s0 EMA, ViT-L s1 EMA, presented ViT-S EMA, U-Net SPADE EMA. Unetmid is not an entry, but it is the reference for judging SPADE: compare SPADE s0 ep80 EMA with unetmid s0 EMA (same seed) and the unetmid 2-seed mean 60.91, including clDice (unetmid deleted thin roads at K1). ViT-L+imglr3 (if s0/s1 beat ViT-L on fold 0) can replace a ViT-L entry.
 - Export: `diag/export.sh <run>/fold0/refiner_ema.safetensors` (~0.1 GPU-h each).
 - Pick on fold 0 only, and watch clDice: fold-0 clDice predicted K2b's test gap (−6.0 fold 0, −5.6 test). ViT-L s0 is −3.5 vs attempt10 on fold 0.
 - TTA (8 flips/rotations) undecided.

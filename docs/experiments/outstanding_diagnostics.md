@@ -140,3 +140,37 @@ Expected worst case after the changes: talk diagnostics done ~10:00-11:00 Dec 8.
 
 **12-07 20:45 decision: SPADE s0 keeps running to ep80 (ep50 EMA K4 61.34, par with unetmid 61.18/61.31; K4−K1 +0.53 vs +0.73/+0.64), no s1, its diags stay at -p -1.** Earlier note: **U-Net SPADE s0 (9144745) is conditional**: depending on its performance it may be stopped early, will likely get no s1, and may get no diagnostics.
 Its EMA seams/flips (9148547/48, -p -1) are chained to it; if it is stopped (`qdel 9144745`), delete them first (deleting the predecessor releases them).
+
+## H. Queue state 12-07 23:00 and Dec 8 to-dos
+
+**Released 22:48:** ViT-L + imglr3 s1 `qrls 9148685` (earlier than the planned ~05:30; user call). Fast GPU list, so it waits for a fast lane together with U-Net SPADE s1 9153640.
+**All chained diags now at `-p 0`** (a `-p -1` job loses every -pub GPU to other users' priority-0 jobs): ksweep T2 s1 9153702; seams/flips SPADE s0 9153752/53, ViT-L+imglr3 s0 9153754/55, s1 9153756/57, SPADE s1 9153758/59. Only flips-vitl 9148544 (already running) kept -1.
+
+Queue on Dec 8, after the talk diagnostics (B1-B3) are done or running, all on `refiner_ema`, `-p 0`, wide GPU list:
+
+| Job | When | Purpose |
+|---|---|---|
+| **ViT-L s0 EMA ksweep** (`ksweep.py --run fdzeolla-attempt11-k2b-t2-vitl-e80 --weights refiner_ema --out weights/ksweep/vitl-e80-ema`, h_rt 5 h, ~3 GPU-h est.) | after the others | **Paper**, not the talk: ViT-L stress K1→K4 (history.csv logs stress only at K4), reset/no-feedback on all tiles (only a 50-tile check today), latency/memory of the submitted encoder; Q2 (loop gain vs encoder) |
+| **Per-tile random examples** (B6: `jobs/examples.sh RUN 0 refiner_ema --tiles` with the `random` category) | once the presented ViT-S model is chosen (imglr3 s1 lands ~05:30) | TA: random successes/failures, intermediate masks |
+| **Progression panel** (B5: `diag/compare_runs.py`, presented EMA model as last row) | after the re-eval rows (B4) | Same tiles across milestones |
+| **Cross-model examples** (`examples.py --ids` on the same images for the presented model vs T2/K2b/ViT-L) | after C2 picks the ids from `counts.npz` | Same-image comparison |
+
+Full tables (normal + stress, quality/IoU/clDice/BIoU by K): [k_tables.md](k_tables.md). Numbers behind the ViT-L ksweep (EMA, final epoch, fold 0): normal K4−K1 ViT-L +0.45 / +0.51 vs T2 +0.72 / +0.72, imglr3 s0 +0.95;
+stress K4 − normal K4 ViT-L −0.59 / −0.57 vs T2 −0.49 / −0.73, imglr3 −0.37; stress K4−K1 (ksweep) T2 +0.70, imglr3 +1.07, ViT-L unknown.
+
+## I. Dec 8 morning: presented model = imglr3; queue (submitted 07:40, `-p 0`, wide GPU list)
+
+Results at 07:17 (fold 0, ep80 EMA K4): imglr3 s0/s1 61.54 / 61.76 (mean 61.65) vs T2 61.29, K4−K1 +0.94 / +1.24 → **presented ViT-S = imglr3** (user, Dec 8).
+ViT-L s1 62.36 (mean 62.39); ViT-L+imglr3 s0 62.09 (< ViT-L s0 62.41); U-Net SPADE s0 61.76.
+
+| Job | ID | Output |
+|---|---|---|
+| reeval s0 rows imglr3 / onestep / vitl / spade (EMA) | 9160936 | `weights/reeval_s0` |
+| reeval s1 rows T2 / imglr3 / vitl (EMA) | 9160937 | `weights/reeval_s1` |
+| B5 progression a7 → a10 → B0 → K2b → K2b-e80 → T2-ema → imglr3-ema (after 9160936) | 9160938 | `weights/compare_progression_ema` |
+| ViT-L s0 EMA seams / flips | 9160939 / 9160940 | `seams_ema/`, `flips_ema/` |
+| ViT-L s0 EMA ksweep (paper) | 9160941 | `weights/ksweep/vitl-e80-ema` |
+| B6 examples imglr3 s0 EMA `--tiles` (incl. `random`) | 9160942 | `examples_ema/` |
+| Exports ViT-L s0, ViT-L s1, SPADE s0, imglr3 s0, imglr3 s1 (EMA) | 9160943-47 | `submissions/attempt11_<name>_ema_fold0[.zip]` |
+
+Still to do: cross-model `--ids` examples (after C2 from the imglr3 ksweeps), pick 3 entries, scp bundles to `dist/` + md5. `diag/export.sh` now mirrored in the repo.
