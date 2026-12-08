@@ -4,6 +4,11 @@ Status: set up 2026-11-25; trained 2026-11-25 to 12-02. **Submitted model: K2b**
 ["Current recipe: B0 and K2b"](#current-recipe-b0-and-k2b) below. Results: [`attempt11_results.md`](attempt11_results.md).
 Builds on attempt10 ([`attempt10_design.md`](attempt10_design.md), fold 0 K=4 **59.86**).
 
+![attempt11 architecture](attempt11_architecture.svg)
+
+Module diagram of preset `attempt11` (parameter counts from the code). B0 and K2b only change the loss and the
+training damage, so the diagram is the same for both.
+
 - Architecture: preset `attempt11` in [`project_a/cli/submission/config.py`](../../project_a/cli/submission/config.py).
 - Recipe: [`project_a/cli/experiments/attempt11.json`](../../project_a/cli/experiments/attempt11.json) (attempt10's recipe plus the changes below). B0 and K2b
   override its loss and damage settings with flags.
