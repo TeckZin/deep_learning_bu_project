@@ -31,6 +31,19 @@ class MemoryConfig:
     nz: int = 32                  # slots only
     channels: int = 16            # spatial only: Cz
     stride: int = 4               # spatial only: z is [B, Cz, H/stride, W/stride]
+    # spatial only (attempt12, docs/experiments/loop_architecture_review.md "A1"): also carry the core's output
+    # tokens h between steps, so state = (z, h). Each step adds Linear(LN(h_t)) (zero-initialized) to its input
+    # tokens, and h_t+1 = the core output. h_0 = 0. Off = attempt10/11 behaviour (old checkpoints load as off).
+    carry_tokens: bool = False
+    # spatial only (attempt13, docs/experiments/confidence_ordered_refinement.md "C1", "C2"): commit confident
+    # pixels, as masked-diffusion LMs commit confident tokens. state gains c (0/1 map at full resolution, c_0 = 0,
+    # so step 1 may change any pixel). After each step c_t = c_t-1 | (|y_t| > commit_tau), and a committed pixel
+    # keeps its logit in every later step (training and inference; c comes from the detached y, no gradient).
+    # commit_input (C2): c is also an input channel of tok_y and of the dense head. Off = attempt11/12 behaviour
+    # (old checkpoints load as off). commit_tau changes no weights: it can be changed on a trained checkpoint.
+    commit: bool = False
+    commit_tau: float = 3.0
+    commit_input: bool = True
 
 
 @dataclass(frozen=True)
@@ -71,6 +84,23 @@ class ImageConfig:
     stride: int = 16              # packing stride = the feature grid stride (H/16)
     hidden: int = 24              # channels of the full-resolution image CNN
     layers: int = 3
+    # What the CNN knows about the loop state (docs/experiments/image_cnn_focus.md). Old checkpoints load as "none".
+    #   none:   image only, so E is the same at every step (attempt10/11)
+    #   concat: option 1, [image, p_t, 4p_t(1-p_t), up(z_t)] as the CNN input
+    #   spade:  option 2, per-pixel scale/shift after each conv from a small conv net on
+    #           [p_t, 4p_t(1-p_t), up(z_t)] (SPADE, Park et al. 2019); zero-initialized, so it starts as "none"
+    cond: str = "none"
+    cond_hidden: int = 16         # spade: channels of the shared conditioning trunk
+    # Which CNN (B1, docs/experiments/loop_architecture_review.md). Old checkpoints load as "flat".
+    #   flat: `layers` 3x3 convs at full resolution (attempt10/11/12), receptive field ~7 px
+    #   unet: image-only U-Net, levels at strides 1, 2, 4, 8 with trunk_channels, GroupNorm, skips; receptive field
+    #         ~100 px for missing / false road pieces. Output is still `hidden` channels at full resolution.
+    #         cond=none or spade (the loop state modulates the bottleneck and the decoder levels).
+    trunk: str = "flat"
+    trunk_channels: tuple = (32, 64, 96, 128)
+    # Where E goes (ablations, docs/experiments/image_cnn_focus.md). Old checkpoints load as both on.
+    to_tokens: bool = True        # E avg-pooled per patch into tok_x (the core sees the image)
+    to_head: bool = True          # E at full resolution into the dense head
 
 
 @dataclass(frozen=True)
@@ -88,6 +118,16 @@ class PointConfig:
 
 
 @dataclass(frozen=True)
+class MapsConfig:
+    """R3 (submission/maps.py, docs/experiments/next_round_plan.md §3): fixed error maps of y_t (skeleton, endpoints,
+    gaps) as extra input channels of tok_y and the dense head. Spatial refiner only. Old checkpoints load as off."""
+    use: bool = False
+    iters: int = 15               # skeleton erosions (roads up to ~2 * iters px wide reduce to a line)
+    endpoint_radius: int = 4      # endpoints widened to a (2r+1) square so the 16-px patch embedding sees them
+    gap_radius: int = 4           # closing radius: gaps up to ~2r px across count as break candidates
+
+
+@dataclass(frozen=True)
 class RefinerConfig:
     d: int = 256
     patch: int = 16
@@ -97,6 +137,7 @@ class RefinerConfig:
     head: HeadConfig = field(default_factory=HeadConfig)
     image: ImageConfig = field(default_factory=ImageConfig)
     point: PointConfig = field(default_factory=PointConfig)
+    maps: MapsConfig = field(default_factory=MapsConfig)
 
 
 PRESETS = {
@@ -119,6 +160,22 @@ PRESETS = {
     "attempt11": RefinerConfig(
         tokenizer=TokenizerConfig(kind="split", fuse="concat"),
         memory=MemoryConfig(kind="spatial", channels=16, stride=4),
+        core=CoreConfig(pos="rope", layers=4, heads=8, ff_mult=4),
+        head=HeadConfig(kind="spatial", coarse="bilinear", coarse_sub=4),
+        image=ImageConfig(use=True)),
+    # attempt12 (docs/experiments/loop_architecture_review.md "A1"): attempt11 that also carries the core's
+    # output tokens between steps (state = (z, h)), as RAFT, TRM and looped transformers carry their hidden state.
+    "attempt12": RefinerConfig(
+        tokenizer=TokenizerConfig(kind="split", fuse="concat"),
+        memory=MemoryConfig(kind="spatial", channels=16, stride=4, carry_tokens=True),
+        core=CoreConfig(pos="rope", layers=4, heads=8, ff_mult=4),
+        head=HeadConfig(kind="spatial", coarse="bilinear", coarse_sub=4),
+        image=ImageConfig(use=True)),
+    # attempt13 (docs/experiments/confidence_ordered_refinement.md, C1 + C2): attempt11 that commits pixels with
+    # |logit| > 3 after each step (they never change again) and shows the commit map to tok_y and the head.
+    "attempt13": RefinerConfig(
+        tokenizer=TokenizerConfig(kind="split", fuse="concat"),
+        memory=MemoryConfig(kind="spatial", channels=16, stride=4, commit=True, commit_tau=3.0, commit_input=True),
         core=CoreConfig(pos="rope", layers=4, heads=8, ff_mult=4),
         head=HeadConfig(kind="spatial", coarse="bilinear", coarse_sub=4),
         image=ImageConfig(use=True)),
@@ -175,7 +232,7 @@ def config_to_json(cfg):
 def config_from_json(text):
     raw = json.loads(text)
     sections = {"tokenizer": TokenizerConfig, "memory": MemoryConfig, "core": CoreConfig,
-                "head": HeadConfig, "image": ImageConfig, "point": PointConfig}
+                "head": HeadConfig, "image": ImageConfig, "point": PointConfig, "maps": MapsConfig}
     kwargs = {}
     for key, value in raw.items():
         if key in sections:
