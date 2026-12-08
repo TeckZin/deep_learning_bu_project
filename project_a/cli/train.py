@@ -156,6 +156,46 @@ def parse_step_weights(text, steps):
     return [w / total for w in weights]
 
 
+class ImageAux(nn.Module):
+    """--image-aux-weight (docs/experiments/image_aux_loss.md): training-only linear probe on the image CNN's
+    output E, paid with the edge-weighted BCE against the road mask, so the CNN gets a direct signal from
+    epoch 1 instead of waiting for the core and head to start reading E.
+
+    Lives in train.py, not in the model: checkpoints, export and inference are unchanged. A forward hook on
+    model.image keeps the first E computed with gradients on in each unroll (step 1, or the first step after a
+    --nograd-steps warm-up); E is the same at every step with image.cond=none. Call attach() after make_ema(),
+    so the EMA copy does not inherit the hook.
+    """
+
+    def __init__(self, hidden):
+        super().__init__()
+        self.head = nn.Conv2d(hidden, 1, 1)
+        self.edges = None
+        self.handle = None
+
+    def attach(self, model):
+        self.handle = model.image.register_forward_hook(self._grab)
+
+    def _grab(self, module, inputs, output):
+        if self.edges is None and torch.is_grad_enabled():
+            self.edges = output
+
+    def reset(self):
+        self.edges = None
+
+    def logits(self):
+        """Aux logits from the captured E (then cleared), or None if no grad-enabled step ran."""
+        edges, self.edges = self.edges, None
+        return None if edges is None else self.head(edges)
+
+
+def aux_weight(args, epoch):
+    """--image-aux-weight, faded linearly to 0 at --image-aux-fade epochs (0 = constant). epoch is 0-based."""
+    if args.image_aux_fade <= 0:
+        return args.image_aux_weight
+    return args.image_aux_weight * max(0.0, 1.0 - epoch / args.image_aux_fade)
+
+
 def make_ema(model):
     """--ema-decay (T1, docs/experiments/loop_architecture_review.md): a frozen copy of the model whose weights
     follow an exponential moving average. Tracking only: it never feeds the loss, the gradients or the optimizer."""
@@ -251,7 +291,7 @@ def grad_cosines(model, loss_a, loss_b):
 def history_columns(steps, modules):
     """Fixed history.csv header, so rows written before and after a resume line up."""
     columns = ["epoch", "lr", "train_loss", "train_y0", "train_input"]
-    columns += [f"train_y{i}" for i in range(1, steps + 1)] + ["train_noharm", "train_warm"]
+    columns += [f"train_y{i}" for i in range(1, steps + 1)] + ["train_noharm", "train_warm", "train_aux"]
     columns += [f"grad_{name}" for name in modules] + ["grad_total", "clip_rate"]
     columns += [f"cos_topo_pix_{g}" for g in COS_GROUPS]                 # --log-grad-cos (empty when off)
     for k in VAL_KS:
@@ -370,6 +410,11 @@ def build_parser():
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--image-lr-mult", type=float, default=1.0,
                    help="Learning-rate multiplier for the image CNN (model.image) only; it starts gradient-starved")
+    p.add_argument("--image-aux-weight", type=float, default=0.0,
+                   help="Auxiliary loss on the image CNN's output E: a 1x1 conv on E predicts the road mask, paid "
+                        "with the (edge-weighted) BCE; training only, not part of the model (0 = off), e.g. 0.2")
+    p.add_argument("--image-aux-fade", type=int, default=0, metavar="EPOCHS",
+                   help="Fade --image-aux-weight linearly to 0 at this epoch (0 = keep it constant)")
     p.add_argument("--weight-decay", type=float, default=0.05)
     p.add_argument("--warmup", type=int, default=500, help="Linear warmup iterations")
     p.add_argument("--pos-weight", type=float, default=1.0,
@@ -529,6 +574,16 @@ def main(argv=None):
     if args.image_lr_mult != 1.0:
         n_img = sum(q.numel() for g in opt.param_groups[2:] for q in g["params"])
         print(f"image CNN lr x{args.image_lr_mult:g} ({n_img:,} params)")
+    aux = None
+    if args.image_aux_weight > 0:
+        if not cfg.image.use:
+            p.error("--image-aux-weight needs the image CNN (image.use)")
+        aux = ImageAux(cfg.image.hidden).to(device)
+        opt.add_param_group({"params": [aux.head.weight], "weight_decay": args.weight_decay, "lr": args.lr})
+        opt.add_param_group({"params": [aux.head.bias], "weight_decay": 0.0, "lr": args.lr})
+        print(f"image aux loss: weight {args.image_aux_weight:g}"
+              + (f", fading to 0 at epoch {args.image_aux_fade}" if args.image_aux_fade > 0 else "")
+              + f" (training-only head, {sum(q.numel() for q in aux.parameters())} params)")
     total_iters = max(1, args.epochs * len(loader))
     warmup = min(args.warmup, max(1, total_iters // 10))
 
@@ -540,6 +595,8 @@ def main(argv=None):
 
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_factor)
     ema, ema_updates = (make_ema(model), 0) if args.ema_decay > 0 else (None, 0)
+    if aux is not None:
+        aux.attach(model)                            # after make_ema: the EMA copy gets no hook
 
     # Paths, run record, resume.
     best_path = out.with_name(out.stem + "_best.safetensors")
@@ -560,6 +617,8 @@ def main(argv=None):
         opt.load_state_dict(ckpt["opt"])
         sched.load_state_dict(ckpt["sched"])
         start_epoch, best_score, best_epoch = ckpt["epoch"], ckpt["best_score"], ckpt["best_epoch"]
+        if aux is not None:
+            aux.head.load_state_dict(ckpt["aux"])
         if ema is not None:
             if "ema" in ckpt:
                 ema.load_state_dict(ckpt["ema"])
@@ -596,7 +655,8 @@ def main(argv=None):
         model.train()
         if device.type == "cuda":
             torch.cuda.reset_peak_memory_stats()
-        total = base_total = in_total = harm_total = warm_total = 0.0
+        total = base_total = in_total = harm_total = warm_total = aux_total = 0.0
+        w_aux = aux_weight(args, epoch) if aux is not None else 0.0
         step_totals = [0.0] * args.steps                   # loss of y1 .. yK
         grad_totals, grad_norm_total, clipped = {name: 0.0 for name in modules}, 0.0, 0
         cos_sums, cos_counts = {g: 0.0 for g in COS_GROUPS}, {g: 0 for g in COS_GROUPS}
@@ -618,12 +678,20 @@ def main(argv=None):
                 refiner_in = degrade_logits(initial_logits, args.y0_aug, model.patch)
             warm = warmup_steps(args)
             fed = [] if args.no_harm_weight > 0 else None
+            if aux is not None:
+                aux.reset()
             with torch.autocast(device.type, dtype=torch.bfloat16, enabled=use_amp):
                 outputs = unroll(model, features, refiner_in, args.steps, args.detach_y,
                                  damage=yt_damage(args, model.patch, target), warm=warm, inputs=fed)
+                aux_logits = aux.logits() if aux is not None and w_aux > 0 else None
             step_losses = [seg_loss(y, target, valid, *loss_args) for y in outputs]
             loss = sum(w * l for w, l in zip(weights, step_losses))
             warm_total += warm
+            if aux_logits is not None:
+                # BCE only (edge-weighted like the main loss), no Dice / clDice: a probe, not a second model
+                aux_loss = seg_loss(aux_logits, target, valid, args.pos_weight, 0.0, args.edge_weight)
+                loss = loss + w_aux * aux_loss
+                aux_total += aux_loss.item()
             if fed is not None:
                 harm = sum(w * no_harm_loss(y, x, target, valid, args.pos_weight)
                            for w, y, x in zip(weights, outputs, fed))
@@ -667,7 +735,8 @@ def main(argv=None):
         print("  train loss by step:  y0 " + f"{base_total / n:.4f} (input {in_total / n:.4f})"
               + "".join(f" | y{i + 1} {s / n:.4f}" for i, s in enumerate(step_totals))
               + (f" | no-harm {harm_total / n:.5f}" if args.no_harm_weight > 0 else "")
-              + (f" | mean warm-up {warm_total / n:.2f} steps" if args.nograd_steps > 0 else ""), flush=True)
+              + (f" | mean warm-up {warm_total / n:.2f} steps" if args.nograd_steps > 0 else "")
+              + (f" | image aux {aux_total / n:.4f} (x{w_aux:.3g})" if aux is not None else ""), flush=True)
         print("  grad norm:  " + " | ".join(f"{name} {g / n:.3f}" for name, g in grad_totals.items())
               + f" | total {grad_norm_total / n:.3f}, clipped {100 * clipped / n:.0f}% of iterations", flush=True)
         cos_means = {g: cos_sums[g] / cos_counts[g] for g in COS_GROUPS if cos_counts[g]}
@@ -680,6 +749,7 @@ def main(argv=None):
                **{f"train_y{i + 1}": s / n for i, s in enumerate(step_totals)},
                "train_noharm": harm_total / n if args.no_harm_weight > 0 else None,
                "train_warm": warm_total / n,
+               "train_aux": aux_total / n if aux is not None else None,
                **{f"grad_{name}": g / n for name, g in grad_totals.items()},
                "grad_total": grad_norm_total / n, "clip_rate": clipped / n,
                **{f"cos_topo_pix_{g}": c for g, c in cos_means.items()}}
@@ -712,7 +782,8 @@ def main(argv=None):
         write_history(history_path, columns, history)
         torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
                     "epoch": epoch + 1, "best_score": best_score, "best_epoch": best_epoch,
-                    **({"ema": ema.state_dict(), "ema_updates": ema_updates} if ema is not None else {})},
+                    **({"ema": ema.state_dict(), "ema_updates": ema_updates} if ema is not None else {}),
+                    **({"aux": aux.head.state_dict()} if aux is not None else {})},
                    str(resume_path))
 
     print(f"Saved {out}" + (" (DEMO ONLY: random data)" if args.demo else ""))
