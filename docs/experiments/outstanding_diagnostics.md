@@ -174,3 +174,7 @@ ViT-L s1 62.36 (mean 62.39); ViT-L+imglr3 s0 62.09 (< ViT-L s0 62.41); U-Net SPA
 | Exports ViT-L s0, ViT-L s1, SPADE s0, imglr3 s0, imglr3 s1 (EMA) | 9160943-47 | `submissions/attempt11_<name>_ema_fold0[.zip]` |
 
 Still to do: cross-model `--ids` examples (after C2 from the imglr3 ksweeps), pick 3 entries, scp bundles to `dist/` + md5. `diag/export.sh` now mirrored in the repo.
+
+09:30 Dec 8: U-Net SPADE s1 done (EMA K4 61.34, stress 60.64; s0 61.76) → SPADE 2-seed score 61.20 vs imglr3 61.25, unetmid 60.91 (K4 61.55 vs 61.65 / 61.24). Done: reeval s0/s1 rows (match history.csv; all 12/12 loop checks except one-step 0/12), imglr3 s1 ksweep, progression panel `weights/compare_progression_ema`. k_tables.md regenerated. SPADE s0 stays the SPADE bundle (better seed).
+
+09:42 Dec 8 (user go): EMA ksweeps to fill the stressed IoU/clDice/BIoU columns of k_tables.md (`-p 0`, wide GPU list, h_rt 5 h): U-Net SPADE s0 9161638 → `weights/ksweep/spade-e80-ema`, SPADE s1 9161639 → `spade-e80-s1-ema`, ViT-L s1 9161640 → `vitl-e80-s1-ema`. Regenerate k_tables.md when they land.
