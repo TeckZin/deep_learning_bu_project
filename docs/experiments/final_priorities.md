@@ -51,7 +51,7 @@ K2b (40 ep, 4 steps)               59.73
 | imglr3 | image trunk lr ×3 | s0 ep70 61.56 raw / 61.60 EMA (+0.3 same seed); s1 ends ~05:30 Dec 8; **candidate** (presented ViT-S, vs T2) |
 | ViT-L | encoder ViT-S → ViT-L (+own H0, +177k) | s0 62.36 raw / 62.41 EMA; s1 ep60 K4 61.94 (final: fill in); **candidate** (s0, s1) |
 | ViT-L + imglr3 | both | s0 ETA ~07:45 Dec 8; s1 held until ~05:30; **candidate** if it beats ViT-L |
-| unetmid | flat trunk → mid U-Net (+217k) | done, 2 seeds |
+| unetmid | flat trunk → mid U-Net (+217k) | done, 2 seeds (60.96 raw-best / 60.91 EMA ep80); **comparison point for U-Net SPADE** (SPADE = unetmid + image.cond=spade, one change) |
 | U-Net SPADE | image.cond=spade (+49k) | s0 ep50 EMA K4, par with unetmid; to ep80 ~00:45, no s1; **candidate** |
 | P1 | T2 + unetmid | s0 only, below both parents |
 
@@ -76,7 +76,7 @@ K2b (40 ep, 4 steps)               59.73
 
 ## 4. Leaderboard (3 blind entries, due Dec 9 midnight)
 
-- Candidates: ViT-L s0 EMA, ViT-L s1 EMA, presented ViT-S EMA, U-Net SPADE EMA (1 seed). ViT-L+imglr3 (if s0/s1 beat ViT-L on fold 0) can replace a ViT-L entry.
+- Candidates: ViT-L s0 EMA, ViT-L s1 EMA, presented ViT-S EMA, U-Net SPADE EMA (1 seed). Unetmid is not an entry, but it is the reference for judging SPADE: compare SPADE s0 ep80 EMA with unetmid s0 EMA (same seed) and the unetmid 2-seed mean 60.91, including clDice (unetmid deleted thin roads at K1). ViT-L+imglr3 (if s0/s1 beat ViT-L on fold 0) can replace a ViT-L entry.
 - Export: `diag/export.sh <run>/fold0/refiner_ema.safetensors` (~0.1 GPU-h each).
 - Pick on fold 0 only, and watch clDice: fold-0 clDice predicted K2b's test gap (−6.0 fold 0, −5.6 test). ViT-L s0 is −3.5 vs attempt10 on fold 0.
 - TTA (8 flips/rotations) undecided.
