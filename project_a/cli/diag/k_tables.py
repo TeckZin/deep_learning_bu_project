@@ -38,6 +38,9 @@ KSWEEPS = [  # (label, ksweep folder)
     ("imglr3 s1 EMA", "imglr3-e80-s1-ema"),
     ("one-step EMA", "onestep-e80-ema"),
     ("ViT-L s0 EMA", "vitl-e80-ema"),
+    ("ViT-L s1 EMA", "vitl-e80-s1-ema"),
+    ("U-Net SPADE s0 EMA", "spade-e80-ema"),
+    ("U-Net SPADE s1 EMA", "spade-e80-s1-ema"),
 ]
 METRICS = [("quality", "Quality"), ("iou", "IoU"), ("cldice", "clDice"), ("biou", "BIoU")]
 FINAL_EPOCH = 80
@@ -115,6 +118,9 @@ RUN_KSWEEP = {  # run folder -> its EMA ksweep folder (stressed IoU / clDice / B
     "fdzeolla-attempt11-k2b-t2-imglr3-e80-s1": "imglr3-e80-s1-ema",
     "fdzeolla-attempt11-k2b-onestep-e80": "onestep-e80-ema",
     "fdzeolla-attempt11-k2b-t2-vitl-e80": "vitl-e80-ema",
+    "fdzeolla-attempt11-k2b-t2-vitl-e80-s1": "vitl-e80-s1-ema",
+    "fdzeolla-attempt11-k2b-unetmid-spade-e80": "spade-e80-ema",
+    "fdzeolla-attempt11-k2b-unetmid-spade-e80-s1": "spade-e80-s1-ema",
 }
 
 

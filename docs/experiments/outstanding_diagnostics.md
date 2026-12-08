@@ -178,3 +178,10 @@ Still to do: cross-model `--ids` examples (after C2 from the imglr3 ksweeps), pi
 09:30 Dec 8: U-Net SPADE s1 done (EMA K4 61.34, stress 60.64; s0 61.76) → SPADE 2-seed score 61.20 vs imglr3 61.25, unetmid 60.91 (K4 61.55 vs 61.65 / 61.24). Done: reeval s0/s1 rows (match history.csv; all 12/12 loop checks except one-step 0/12), imglr3 s1 ksweep, progression panel `weights/compare_progression_ema`. k_tables.md regenerated. SPADE s0 stays the SPADE bundle (better seed).
 
 09:42 Dec 8 (user go): EMA ksweeps to fill the stressed IoU/clDice/BIoU columns of k_tables.md (`-p 0`, wide GPU list, h_rt 5 h): U-Net SPADE s0 9161638 → `weights/ksweep/spade-e80-ema`, SPADE s1 9161639 → `spade-e80-s1-ema`, ViT-L s1 9161640 → `vitl-e80-s1-ema`. Regenerate k_tables.md when they land.
+
+**C2 done (Dec 8, local, `diag/rank_examples.py`).** Per-tile quality from the imglr3 s0/s1 EMA ksweep `counts.npz` (cross-checked against the reeval `scores.csv`: s1 exact, s0 ≤ 0.13 point GPU noise), tiles with ≥ 1 % road, same sign on both seeds required.
+Eligible: z helps 339 / hurts 50 tiles; K4 > K1 on 275 / < K1 on 69. Outputs in `weights/c2_rankings/` (`rankings.csv`, `ids_{z_helps,k_gain,z_hurts,k_loss}.txt`).
+Cross-model ids (`ids_cross_model.txt`, top 3 per list): z helps rural/81, urban/2333, urban/2364; K gain rural/2708, rural/763; z hurts urban/2039, rural/408, urban/2448; K loss urban/3868.
+Next: `examples.py --ids weights/c2_rankings/ids_cross_model.txt --tiles` on SCC for imglr3 s0, T2, K2b-e80, ViT-L s0 (all `refiner_ema`).
+
+13:30 Dec 8: ViT-L + imglr3 s1 done (EMA score 62.43, best single fold-0 checkpoint; 2-seed 62.17 vs ViT-L 62.16). Queued (`-p 0`, wide list): export EMA s1 9166653 → `submissions/attempt11_vitl_imglr3_e80_s1_ema_fold0`; reeval rows `vitl-imglr3-e80-ema` s0 9166654, s1 9166655. No ksweep (ViT-L ksweeps cover the architecture).
