@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="700" viewBox="0 0 920 700" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+    <style>
+      .frozen { fill: #eef0f3; stroke: #8a94a6; stroke-width: 1.5; }
+      .mod    { fill: #e8f0fe; stroke: #3b6fd8; stroke-width: 1.5; }
+      .state  { fill: #fff4e0; stroke: #d08a00; stroke-width: 1.5; }
+      .t   { font-size: 14px; font-weight: bold; fill: #1a1a1a; text-anchor: middle; }
+      .s   { font-size: 12px; fill: #333; text-anchor: middle; }
+      .sl  { font-size: 12px; fill: #333; }
+      .lab { font-size: 11px; fill: #555; font-style: italic; }
+      .ln  { stroke: #444; stroke-width: 1.5; fill: none; }
+    </style>
+  </defs>
+  <rect width="920" height="700" fill="#ffffff"/>
+
+  <!-- title + legend -->
+  <text x="20" y="26" font-size="16" font-weight="bold" fill="#1a1a1a">attempt11 refiner (4.03M trainable parameters)</text>
+  <rect x="520" y="14" width="14" height="14" class="frozen"/><text x="540" y="26" class="sl">frozen / run once</text>
+  <rect x="660" y="14" width="14" height="14" class="mod"/><text x="680" y="26" class="sl">trained</text>
+  <rect x="750" y="14" width="14" height="14" class="state"/><text x="770" y="26" class="sl">carried state</text>
+
+  <!-- once per image -->
+  <rect x="20" y="44" width="140" height="76" rx="6" class="frozen"/>
+  <text x="90" y="76" class="t">Image</text>
+  <text x="90" y="96" class="s">RGB, H × W</text>
+
+  <rect x="200" y="44" width="200" height="76" rx="6" class="frozen"/>
+  <text x="300" y="66" class="t">Frozen encoder</text>
+  <text x="300" y="86" class="s">DINOv2 ViT-S/14</text>
+  <text x="300" y="104" class="s">x: 384 ch at H/16</text>
+
+  <rect x="440" y="44" width="180" height="76" rx="6" class="frozen"/>
+  <text x="530" y="66" class="t">H0 head (frozen)</text>
+  <text x="530" y="86" class="s">3 convs on x</text>
+  <text x="530" y="104" class="s">y0: logits at H × W</text>
+
+  <rect x="660" y="44" width="220" height="76" rx="6" class="mod"/>
+  <text x="770" y="66" class="t">Memory init (9k)</text>
+  <text x="770" y="86" class="s">z0 = tanh(conv[x, p0])</text>
+  <text x="770" y="104" class="s">z0: 16 ch at H/4</text>
+
+  <path d="M160,82 H198" class="ln" marker-end="url(#a)"/>
+  <path d="M400,82 H438" class="ln" marker-end="url(#a)"/>
+  <path d="M620,82 H658" class="ln" marker-end="url(#a)"/>
+
+  <!-- loop frame -->
+  <rect x="10" y="170" width="900" height="470" rx="10" fill="none" stroke="#3b6fd8" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="895" y="630" font-size="13" font-weight="bold" fill="#3b6fd8" text-anchor="end">step(): repeated K times, same weights (K = 1..4 in training)</text>
+
+  <!-- inputs into the loop -->
+  <path d="M90,120 V213" class="ln" marker-end="url(#a)"/>
+  <text x="96" y="160" class="lab">image</text>
+  <path d="M300,120 V213" class="ln" marker-end="url(#a)"/>
+  <text x="306" y="160" class="lab">x</text>
+  <path d="M530,120 V213" class="ln" marker-end="url(#a)"/>
+  <path d="M770,120 V150 H530" class="ln"/>
+  <circle cx="530" cy="150" r="3" fill="#444"/>
+  <text x="560" y="144" class="lab">y0, z0 (step 1)</text>
+
+  <!-- row A -->
+  <rect x="30" y="215" width="200" height="125" rx="6" class="mod"/>
+  <text x="130" y="240" class="t">Image CNN (11k)</text>
+  <text x="130" y="263" class="s">3 × conv 3×3, 24 ch</text>
+  <text x="130" y="281" class="s">full resolution,</text>
+  <text x="130" y="299" class="s">sees the image only</text>
+  <text x="130" y="322" class="s">E: 24 ch at H × W</text>
+
+  <rect x="280" y="215" width="280" height="125" rx="6" class="mod"/>
+  <text x="420" y="237" class="t">Tokenizer (633k)</text>
+  <text x="420" y="257" class="s">tok_x: x + E pooled per patch</text>
+  <text x="420" y="274" class="s">tok_y: [p, y/10, 4p(1−p)], 16×16 patches</text>
+  <text x="420" y="291" class="s">tok_z: z as 4×4 cells per patch</text>
+  <text x="420" y="308" class="s">LayerNorm each, concat, Linear</text>
+  <text x="420" y="326" class="s">→ one 256-d token per 16-px patch</text>
+
+  <rect x="610" y="215" width="270" height="125" rx="6" class="mod"/>
+  <text x="745" y="240" class="t">Core (3.16M)</text>
+  <text x="745" y="263" class="s">4 transformer layers</text>
+  <text x="745" y="281" class="s">d = 256, 8 heads, 2D RoPE</text>
+  <text x="745" y="299" class="s">global self-attention</text>
+  <text x="745" y="322" class="s">called once per step</text>
+
+  <path d="M230,277 H278" class="ln" marker-end="url(#a)"/>
+  <text x="248" y="271" class="lab">E</text>
+  <path d="M560,277 H608" class="ln" marker-end="url(#a)"/>
+
+  <!-- row B: head -->
+  <path d="M130,340 V383" class="ln" marker-end="url(#a)"/>
+  <text x="136" y="366" class="lab">E</text>
+  <path d="M745,340 V383" class="ln" marker-end="url(#a)"/>
+  <text x="751" y="366" class="lab">tokens</text>
+
+  <rect x="30" y="385" width="850" height="110" rx="6" class="mod"/>
+  <text x="455" y="407" class="t">Spatial head (214k)</text>
+  <text x="48" y="430" class="sl">1. tokens → coarse dy: 4×4 values per token, upsampled bilinearly (no 16-px seams), plus 16 context channels</text>
+  <text x="48" y="452" class="sl">2. dilated conv stack at full resolution (64 ch, dilations 1, 2, 4, 8, 1) on [coarse dy, p_t, context, E, up(z_t)]</text>
+  <text x="48" y="474" class="sl">3. dy = (coarse + r) · σ(g + 2)</text>
+  <text x="300" y="474" class="sl">z_t+1 = (1 − u) · z_t + u · tanh(c), a GRU-style gate at H/4</text>
+
+  <!-- row C: state -->
+  <path d="M300,495 V538" class="ln" marker-end="url(#a)"/>
+  <text x="306" y="522" class="lab">dy, z_t+1</text>
+
+  <rect x="30" y="540" width="530" height="70" rx="6" class="state"/>
+  <text x="295" y="562" class="t">Carried state</text>
+  <text x="295" y="582" class="s">y_t+1 = y_t + dy   (1 logit map, H × W; detached between steps)</text>
+  <text x="295" y="600" class="s">z_t+1   (16 ch at H/4)</text>
+
+  <!-- feedback -->
+  <path d="M560,575 H895 V150 H772" class="ln"/>
+  <circle cx="770" cy="150" r="3" fill="#444"/>
+  <text x="580" y="568" class="lab">y_t+1, z_t+1 → next step</text>
+
+  <!-- output -->
+  <path d="M120,610 V666" class="ln" marker-end="url(#a)"/>
+  <text x="130" y="686" font-size="13" fill="#1a1a1a">After K steps: road mask = sigmoid(y_K) &gt; 0.5</text>
+</svg>

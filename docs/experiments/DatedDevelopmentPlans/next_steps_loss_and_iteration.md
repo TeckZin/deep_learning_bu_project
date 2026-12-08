@@ -1,6 +1,7 @@
 # Next steps: loss alignment (track L) and per-step improvement (track K)
 
-Status: proposal 2026-11-29; B0 round results added 2026-12-01 (see "B0 round"). Loss routing is tabled. Two priorities:
+Status: proposal 2026-11-29; B0 round results added 2026-12-01 (see "B0 round"); loop round 1 (K3, K5, K7) finished
+2026-12-03 (see "Loop round 1"). **Best recipe is still K2b (score 59.74).** Loss routing is tabled. Two priorities:
 1. **Loss aligned with the goal:** the best validation model with sensible output (no exploits such as clDice pinholes).
 2. **Each step K should improve on the last.**
 
@@ -146,6 +147,26 @@ reaches its floor there, so this doesn't by itself mean the runs are undertraine
   single image file, masks for K = 0, 1, 2, 4, 6, 8.
 - Loop correctness (12 checks) is the minimum; the goal is clear improvement over steps. K1->K4 here is only +0.51.
 
+## Loop round 1 (2026-12-02, finished 2026-12-03)
+
+**[done]** On K2b, 2 seeds, epoch 40 (all best at epoch 40). Details, flip and `unc.py` diagnostics in
+`loop_improvement_plan.md`. Values are 2-seed means (per seed in parentheses).
+
+| Run | Change (flags) | K1 | K4 | K4-K1 | Stress | Score | vs K2b |
+|---|---|---|---|---|---|---|---|
+| K2b `b0-k2str` | reference | 59.48 | 59.99 | +0.52 | 59.36 | **59.74** | - |
+| K7 `b0-k7` | `--set point.use=true` (late point head) | 59.03 | 58.79 | -0.25 (+0.02 / -0.51) | 58.21 | 58.77 (58.88 / 58.66) | -0.97 |
+| K5 `b0-noharm` | `--no-harm-weight 2` | 58.67 | 58.69 | +0.02 | 58.08 | 58.57 (58.71 / 58.42) | -1.17 |
+| K3 `b0-k3` | `--nograd-steps 4` (prob 0.5) | 57.93 | 58.08 | +0.16 (+0.31 / 0.00) | 57.49 | 57.96 (57.55 / 58.36) | -1.78 |
+
+- **All three lose to K2b by about 1-1.8 points, and none improves K4 - K1.**
+- K3: K1 -1.6, train loss higher at every step. Warm-up states seem to dilute step 1's training.
+- K5: loop frozen (K1 = K2 = K4); not moving is the cheapest way to avoid harm. K1 -0.8.
+- K7 (late placement A): BIoU and clDice **fall** from K1 to K4 (BIoU 15.24 -> 15.28 mean, clDice 75.42 -> 74.59);
+  seed 1 regresses at every step after K2. Late PointRend-style correction does not help the loop.
+- Diagnostics: late K2b steps churn (fix about as much as they break); a third of remaining errors are confidently
+  wrong; from K2 on the 2% uncertain set overlaps 79-95% with the previous step's.
+
 ## Track L: loss aligned with the goal
 
 One change from B0 each.
@@ -185,17 +206,17 @@ One change from B0 each. None of these may weaken K1.
   - Prior work: SegRefiner (NeurIPS 2023), Cold Diffusion (2022), CascadePSP's perturbed labels.
   - Add **edge-shifting damage** (random dilation/erosion of roads), aimed at the calibration finding above.
   - Training-only: it makes later steps *able* to repair varied states, not better informed.
-- **K3. TRM warm-up / random K** **[running 2026-12-02: `b0-k3`, see `loop_improvement_plan.md`]**
+- **K3. TRM warm-up / random K** **[done: -1.78 score vs K2b, K1 -1.6, no loop gain; retry only with lower prob / fewer warm-up steps]**
   - Implemented as `--nograd-steps 4`: half of the batches run 1-4 `step()` calls without gradient, detach, then the usual 4 steps with gradient and loss, so the step trains on its own later states.
   - Random K per batch is listed in the handout.
 - **K4. Uncertainty-weighted loss on each step's input** **[dropped: BCE's gradient sigma(y) - t already weights by error]**
   - Upweight pixels uncertain or wrong in y_{t-1}.
   - PointRend's sampling recipe: mostly uncertain plus some uniform; fully biased did worse than uniform.
-- **K5. Monotonicity hinge** **[running 2026-12-02 as per-pixel `--no-harm-weight 2`: `b0-noharm`]**
+- **K5. Monotonicity hinge** **[done as per-pixel `--no-harm-weight 2`: loop frozen, -1.17 score; retry steps >= 2 only, weight ~0.25]**
   - Add lambda * sum max(0, L(y_{t+1}) - L(y_t) + m) on top of the absolute losses, which stay to protect K1.
 - **K6. Retry `--yt-aug`** **[done: stable with cap 3, no gain]**
   - With capped y (K1), without changing the step weights at the same time (round 2 confounded the two), at a lower probability.
-- **K7. Uncertain-pixel reader inside `step()`** **[running 2026-12-02: `b0-k7`, point head, see `loop_improvement_plan.md`]**, biggest change
+- **K7. Uncertain-pixel reader inside `step()`** **[done, late placement A (`b0-k7`): -0.97 score, K4-K1 -0.25; early placement B (`b0-k7e`) not implemented, see `loop_improvement_plan.md` "K7 placement"]**, biggest change
   - Each step reads a **limited budget** of uncertain pixels and predicted edges of y_t, with finer features there (PointRend).
   - The set changes every step.
   - Without the budget, step 1 absorbs the ability and later steps stay idle.
@@ -214,11 +235,15 @@ One change from B0 each. None of these may weaken K1.
    - `b0-k2cap3yt` (+ `--yt-aug 0.25`, K6): K1 59.18, K4 59.74, +0.56, stress 59.12, score 59.53. Stable with the
      cap (no blow-up), but no gain over `b0-k2cap3`.
    - **K2b alone remains the best recipe.** About 1.4k holes, normal (`seams.py`).
-3. **[running 2026-12-02]** K3 (`b0-k3`), K5 per-pixel (`b0-noharm`) and the flip diagnostic, see
-   `loop_improvement_plan.md`. Then L2-lite (soft BIoU, low weight) and the boundary losses
-   (L3 distance-weighted BCE or the Sobel gradient loss).
-4. L1 skeleton recall.
-5. The uncertain-pixel reader (K7) only if the cheap options don't move K4 - K1.
+3. **[done 2026-12-03]** Loop round 1: K3 (`b0-k3`), K5 per-pixel (`b0-noharm`), K7 late (`b0-k7`), flip and
+   `unc.py` diagnostics. All worse than K2b (see "Loop round 1"). The cheap options didn't move K4 - K1.
+4. **Next (proposed, wait for go):**
+   - Loss track, one change from K2b each: L2-lite (soft BIoU, low weight) and the boundary losses
+     (L3 distance-weighted BCE or the Sobel gradient loss); then L1 skeleton recall.
+   - Loop track: K7 early placement B (`b0-k7e`) or the z4 "visited" channel (the uncertain set barely changes after
+     K2); image CNN focus (`image_cnn_focus.md`): options 1 (`b0-cnncat`, 59.47) and 2 (`b0-spade`, 59.43) **[done 2026-12-04: neither beats K2b, no reliable loop gain]**, option 4 to revisit;
+     retries of K5 (steps >= 2, weight ~0.25) and K3 (lower prob) only if cheap.
+   - Open review: the "cap2 late steps + K2b step 1" target (`loop_improvement_plan.md`).
 6. **[held]** Longer training (60 epochs) for B0 and K2b.
 7. **[held, after choosing 1-2 best setups]** Capacity. attempt11 uses 3.16M of the 5M core cap and 4.03M of the
    10M total (attempt10: 4.74M / 5.67M). Grow the parts that proved effective, not core depth (4 layers = 6):
