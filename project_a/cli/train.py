@@ -32,8 +32,10 @@ Writes to weights/<run>/fold<val>/ (or next to --output):
     history.csv                one row per epoch (0 = before training): lr, train loss per step, gradient
                                norm per module and clip rate; on validation epochs val loss + quality /
                                IoU / clDice / BIoU per K, and the loop diagnostics (diag_*, evaluation.py)
+    refiner_ema.safetensors    with --ema-decay: the EMA weights (tracking only, history columns val_ema_*)
 """
 import argparse
+import copy
 import csv
 from dataclasses import asdict
 import json
@@ -57,7 +59,7 @@ from losses import no_harm_loss, seg_loss, seg_terms
 from splits import DEFAULT_FOLDS, default_data_root, fold_plan, read_folds
 from submission.config import ACTIVE, apply_overrides, config_from_json, config_to_json, get_config
 from submission.image import ImagePackedBase
-from submission.model import build_refiner
+from submission.model import build_refiner, detach_state
 
 CORE_LIMIT, TOTAL_LIMIT = 5_000_000, 10_000_000      # proposed caps from the handout
 
@@ -82,7 +84,7 @@ def unroll(model, features, initial_logits, steps, detach_y=False, damage=None, 
         with torch.no_grad():
             for _ in range(warm):
                 state, current = model.step(features, state, current)
-        state, current = state.detach(), current.detach()
+        state, current = detach_state(state), current.detach()
     damaged_at = random.randint(1, steps - 1) if damage is not None and steps > 1 else None
     outputs = []
     for t in range(steps):
@@ -154,6 +156,29 @@ def parse_step_weights(text, steps):
     return [w / total for w in weights]
 
 
+def make_ema(model):
+    """--ema-decay (T1, docs/experiments/loop_architecture_review.md): a frozen copy of the model whose weights
+    follow an exponential moving average. Tracking only: it never feeds the loss, the gradients or the optimizer."""
+    ema = copy.deepcopy(model).eval()
+    ema.requires_grad_(False)
+    return ema
+
+
+@torch.no_grad()
+def update_ema(ema, model, decay, updates):
+    """ema <- d * ema + (1 - d) * model, with d = min(decay, (1 + n) / (10 + n)) so early updates aren't stuck at init."""
+    d = min(decay, (1 + updates) / (10 + updates))
+    for e, q in zip(ema.parameters(), model.parameters()):
+        e.lerp_(q.detach(), 1 - d)
+    for e, b in zip(ema.buffers(), model.buffers()):
+        e.copy_(b)
+
+
+def ema_cells(results, stress=None):
+    """EMA validation -> history.csv cells (val_ema_*), same metrics as val_cells."""
+    return {"val_ema_" + k[len("val_"):]: v for k, v in val_cells(results, stress).items() if not k.startswith("val_loss")}
+
+
 def save_weights(model, path, metadata):
     """Safetensors weights (no pickle) + string metadata, e.g. the architecture config."""
     path = Path(path)
@@ -175,6 +200,30 @@ def grad_group(name):
         if any(name == q or name.startswith(q + ".") for q in prefixes):
             return group
     return "shared"
+
+
+def param_groups(model, lr, weight_decay, image_lr_mult=1.0):
+    """AdamW groups: weight decay on matrices (not on biases, norms or 'queries').
+
+    With image_lr_mult != 1, the image CNN (`model.image`, parameters named image.*) gets its own two groups at
+    lr * image_lr_mult, appended after the two base groups so group 0 stays the logged base lr. The LambdaLR
+    schedule scales every group's initial lr by the same factor, so the ratio holds over warmup and cosine decay.
+    With image_lr_mult == 1 the groups are exactly the original two.
+    """
+    split = image_lr_mult != 1.0
+    groups = {(img, dec): [] for img in (False, True) for dec in (True, False)}
+    for n, q in model.named_parameters():
+        dec = q.ndim >= 2 and "queries" not in n
+        img = split and n.startswith("image.")
+        groups[(img, dec)].append(q)
+    out = []
+    for img in (False, True):
+        for dec in (True, False):
+            if img and not groups[(img, dec)]:
+                continue
+            out.append({"params": groups[(img, dec)], "weight_decay": weight_decay if dec else 0.0,
+                        "lr": lr * (image_lr_mult if img else 1.0)})
+    return out
 
 
 def grad_cosines(model, loss_a, loss_b):
@@ -208,8 +257,11 @@ def history_columns(steps, modules):
     for k in VAL_KS:
         columns += [f"val_{name}_k{k}" for name in ("loss", "quality", "iou", "cldice", "biou")]
     columns += ["val_stress_quality_k4"]
+    for k in VAL_KS[1:]:                                                 # --ema-decay (empty when off)
+        columns += [f"val_ema_{name}_k{k}" for name in ("quality", "iou", "cldice", "biou")]
+    columns += ["val_ema_stress_quality_k4", "val_ema_score"]
     columns += [f"diag_loss_t{t}" for t in range(DIAG_STEPS + 1)]
-    for name in ("dy", "dz", "gate"):
+    for name in ("dy", "dz", "gate", "dh", "commit"):                    # dh: carried tokens (attempt12), commit: attempt13
         columns += [f"diag_{name}_t{t}" for t in range(1, DIAG_STEPS + 1)]
     return columns + [f"diag_quality_{name}" for name in ("k4", f"k{DIAG_STEPS}", "k4_reset", "k4_nofeedback")]
 
@@ -305,6 +357,9 @@ def build_parser():
     p.add_argument("--no-harm-weight", type=float, default=0.0,
                    help="Extra loss on pixels a step makes WORSE: mean relu(BCE(y_t+1) - BCE(y_t)) over valid "
                         "pixels, y_t = the answer the step was handed (a constant); summed with the step weights")
+    p.add_argument("--ema-decay", type=float, default=0.0,
+                   help="T1: also keep an EMA of the weights (e.g. 0.999), validated and saved as refiner_ema.safetensors "
+                        "next to the raw model. Tracking only: training and best-checkpoint selection are unchanged (0 = off)")
     p.add_argument("--resume", type=Path, help="refiner.resume.pt written by a previous run")
     p.add_argument("--steps", type=int, default=4, choices=range(1, 9), metavar="K",
                    help="Unrolled steps during training (loss on every step)")
@@ -313,12 +368,16 @@ def build_parser():
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--crop", type=int, default=512, help="Training crop size in pixels")
     p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--image-lr-mult", type=float, default=1.0,
+                   help="Learning-rate multiplier for the image CNN (model.image) only; it starts gradient-starved")
     p.add_argument("--weight-decay", type=float, default=0.05)
     p.add_argument("--warmup", type=int, default=500, help="Linear warmup iterations")
     p.add_argument("--pos-weight", type=float, default=1.0,
                    help="BCE weight on road pixels. Keep 1 with Dice; >1 over-predicts road at threshold 0.5")
     p.add_argument("--dice-weight", type=float, default=1.0)
     p.add_argument("--cldice-weight", type=float, default=0.0, help="Soft-clDice loss weight (0 = off)")
+    p.add_argument("--skel-recall-weight", type=float, default=0.0,
+                   help="Skeleton recall loss weight: 1 - share of the true centreline covered (hole-proof; 0 = off)")
     p.add_argument("--log-grad-cos", type=int, default=0, metavar="N",
                    help="Every N iterations, log the cosine between the clDice and the soft IoU/BIoU gradients, "
                         "overall and per module group (needs --cldice-weight and --iou/--biou-weight; 0 = off)")
@@ -466,10 +525,10 @@ def main(argv=None):
             "h0_scheme": args.h0_scheme, "val_fold": str(args.val_fold),
             "eval_h0": str(eval_h0_path) if eval_h0_path else "demo"}
 
-    decay = [q for n, q in model.named_parameters() if q.ndim >= 2 and "queries" not in n]
-    no_decay = [q for n, q in model.named_parameters() if q.ndim < 2 or "queries" in n]
-    opt = torch.optim.AdamW([{"params": decay, "weight_decay": args.weight_decay},
-                             {"params": no_decay, "weight_decay": 0.0}], lr=args.lr)
+    opt = torch.optim.AdamW(param_groups(model, args.lr, args.weight_decay, args.image_lr_mult), lr=args.lr)
+    if args.image_lr_mult != 1.0:
+        n_img = sum(q.numel() for g in opt.param_groups[2:] for q in g["params"])
+        print(f"image CNN lr x{args.image_lr_mult:g} ({n_img:,} params)")
     total_iters = max(1, args.epochs * len(loader))
     warmup = min(args.warmup, max(1, total_iters // 10))
 
@@ -480,6 +539,7 @@ def main(argv=None):
         return 0.05 + 0.95 * 0.5 * (1 + math.cos(math.pi * progress))
 
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_factor)
+    ema, ema_updates = (make_ema(model), 0) if args.ema_decay > 0 else (None, 0)
 
     # Paths, run record, resume.
     best_path = out.with_name(out.stem + "_best.safetensors")
@@ -500,6 +560,12 @@ def main(argv=None):
         opt.load_state_dict(ckpt["opt"])
         sched.load_state_dict(ckpt["sched"])
         start_epoch, best_score, best_epoch = ckpt["epoch"], ckpt["best_score"], ckpt["best_epoch"]
+        if ema is not None:
+            if "ema" in ckpt:
+                ema.load_state_dict(ckpt["ema"])
+                ema_updates = ckpt.get("ema_updates", 0)
+            else:                                    # run started without --ema-decay: start the EMA here
+                ema.load_state_dict(model.state_dict())
         print(f"Resumed from {args.resume} at epoch {start_epoch}")
         if history_path.is_file():          # keep rows up to the resumed epoch (drop a half-finished one)
             with open(history_path, newline="") as fh:
@@ -510,7 +576,7 @@ def main(argv=None):
         from common import load_manifest
         stress_rows = load_manifest(args.val_stress_manifest)
     loss_args = (args.pos_weight, args.dice_weight, args.edge_weight, args.cldice_weight,
-                 args.iou_weight, args.biou_weight)
+                 args.iou_weight, args.biou_weight, args.skel_recall_weight)
     if val_rows and start_epoch == 0:
         start = validate(model, eval_base, val_rows, device, loss_args=loss_args)
         start_stress = validate(model, eval_base, stress_rows, device, ks=(0, 4)) if stress_rows else None
@@ -583,6 +649,9 @@ def main(argv=None):
             clipped += norm > 1.0
             opt.step()
             sched.step()
+            if ema is not None:
+                update_ema(ema, model, args.ema_decay, ema_updates)
+                ema_updates += 1
             model.pos_offset = None
             total += loss.item()
             with torch.no_grad():
@@ -626,6 +695,15 @@ def main(argv=None):
                 print_diagnostics(diag, len(diag_rows))
                 row.update({f"diag_{key}": value for key, value in diag.items()})
             score = selection_score(results, stress)
+            if ema is not None:                      # tracking only: never used to pick refiner_best
+                ema_res = validate(ema, eval_base, val_rows, device, ks=VAL_KS[1:])
+                ema_stress = validate(ema, eval_base, stress_rows, device, ks=(4,)) if stress_rows else None
+                print_val(ema_res, f"epoch {epoch + 1} EMA", ema_stress)
+                ema_score = selection_score(ema_res, ema_stress)
+                row.update({**ema_cells(ema_res, ema_stress), "val_ema_score": 100 * ema_score})
+                print(f"  EMA score {100 * ema_score:.2f} vs raw {100 * score:.2f}", flush=True)
+                save_weights(ema, out.with_name(out.stem + "_ema.safetensors"),
+                             {**meta, "epoch": str(epoch + 1), "ema_decay": str(args.ema_decay)})
             if score > best_score:
                 best_score, best_epoch = score, epoch + 1
                 save_weights(model, best_path, {**meta, "epoch": str(best_epoch)})
@@ -633,7 +711,8 @@ def main(argv=None):
         history.append(row)
         write_history(history_path, columns, history)
         torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
-                    "epoch": epoch + 1, "best_score": best_score, "best_epoch": best_epoch},
+                    "epoch": epoch + 1, "best_score": best_score, "best_epoch": best_epoch,
+                    **({"ema": ema.state_dict(), "ema_updates": ema_updates} if ema is not None else {})},
                    str(resume_path))
 
     print(f"Saved {out}" + (" (DEMO ONLY: random data)" if args.demo else ""))
