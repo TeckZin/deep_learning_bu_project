@@ -1,4 +1,6 @@
-# Slide kit: hypotheses 1, 3, 4, 5, 6, 7b, P
+# Slide kit: hypotheses 1, 3, 4, 5, 6, 7b, P, P2
+
+Presented model: **C** = U-Net SPADE + T2 + image lr ×3 (section P2), final EMA, seed 0 for examples. imglr3 is kept as the reference.
 
 Fold 0, final-epoch EMA weights unless noted. Seed spread ±0.3–0.4: smaller gains are noise.
 Score = 0.2 K1 + 0.2 K2 + 0.4 K4 + 0.2 stress K4. Background for every claim: [design_hypotheses.md](../design_hypotheses.md).
@@ -11,8 +13,10 @@ Score = 0.2 K1 + 0.2 K2 + 0.4 K4 + 0.2 stress K4. Background for every claim: [d
 | Scores by K, stress, z-reset / no-feedback, urban/rural | [k_tables.md](../k_tables.md): Compact summary; §2 "Interventions at K4"; §2 "By domain" |
 | Older models on one evaluator (a7, a10, headC, B0, K2b) | `project_a/cli/weights/reeval_s0/table.md`, `reeval_s1/table.md` |
 | K-sweep data for charts | [ksweep_ema.csv](ksweep_ema.csv) (model, seed, set, mode = plain / reset / no-feedback, group, K, metrics); stacked SPADE runs A/B/C included (section P2); C also has modes `state-frozen` / `spade-off` (SPADE ablation, K0–K4 only) |
-| Image → mask examples, presented model (imglr3) | [imglr3 gallery](../attempt11_k2b_t2_imglr3_e80_ema_examples/README.md): random, improves, late, uses_z, worst, best |
-| Same image across milestones (a7 → a10 → B0 → K2b → K2b-e80 → T2 → imglr3) | [progression gallery](../progression_a7_to_imglr3_ema/README.md) |
+| Image → mask examples, presented model (C) | [C gallery](../attempt11_spade_t2lr3_e80_ema_examples/README.md): random, improves, late, uses_z, worst, best; [C picked tiles](../attempt11_spade_t2lr3_e80_ema_picks/README.md) |
+| Same image across milestones (a7 → … → T2 → imglr3 → C) | [progression gallery](../progression_a7_to_spade_t2lr3_ema/README.md) |
+| Training curves, C | [s0](../attempt11_k2b_t2_unetmid_spade_imglr3_e80_curves/README.md), [s1](../attempt11_k2b_t2_unetmid_spade_imglr3_e80_s1_curves/README.md) |
+| Reference model imglr3 | [gallery](../attempt11_k2b_t2_imglr3_e80_ema_examples/README.md), [progression](../progression_a7_to_imglr3_ema/README.md) |
 
 Panel colors: white = road hit, red = false road, blue = missed road, black = background.
 
@@ -20,11 +24,11 @@ Panel colors: white = road hit, red = false road, blue = missed road, black = ba
 
 | Model (2 seeds) | Score | K4−K1 | After K4 | Gallery |
 |---|---|---|---|---|
-| **imglr3** (T2 + image-CNN lr ×3) | 61.25 | +1.09 | flat to K8 | yes |
-| U-Net SPADE (U-Net CNN conditioned on the loop state, 4 steps) | 61.20 | +0.85 | −0.34 by K8 | **no** (SCC job, see end) |
-| SPADE + T2 + imglr3 (C, section P2) | 61.25 | +1.06 | flat to K8 | yes (own gallery, picks, progression; section P2) |
+| imglr3 (T2 + image-CNN lr ×3), reference | 61.25 | +1.09 | flat to K8 | yes |
+| U-Net SPADE (U-Net CNN conditioned on the loop state, 4 steps) | 61.20 | +0.85 | −0.34 by K8 | no |
+| **C: SPADE + T2 + imglr3 (section P2)** | 61.25 | +1.06 | flat to K8 | yes |
 
-Recommendation: imglr3. SPADE goes on slide P.
+Presented: **C** (decided 12-09). It ties imglr3 on score, has the largest K4−K1 on s0, and its CNN is shown to be in the loop (P2 ablation).
 
 ---
 
@@ -57,14 +61,11 @@ Recommendation: imglr3. SPADE goes on slide P.
   | tokens only (`nohead`) | 58.60 | +0.20 | 14.27 |
   | no CNN (`noimg`) | 58.78 | +0.41 | 14.03 |
 
-- **Examples:** imglr3 gallery `improves/` (rural/2708, urban/2378). Row 3, the probability maps, shows sharp edges from K1 on vs H0's blobs. No gallery exists for the no-CNN model (SCC job, see end).
+- **Examples:** C gallery `improves/` (urban/2378, rural/3023). Row 3, the probability maps, shows sharp edges from K1 on vs H0's blobs. No gallery exists for the no-CNN model (SCC job, see end).
 - **Caveats:**
-  - In imglr3, E sees only the image, so it is identical at every step. The claim is "the CNN gives the edges", not "the CNN is recurrent".
+  - In imglr3, E sees only the image, so it is identical at every step. In C it is conditioned on the loop state (P2).
   - Image lr ×3 raises K4−K1 (+0.72 → +1.09), but the image-CNN gradient went down, so don't claim it fixed gradient starvation.
-- **If asked "then the CNN isn't really in the loop":**
-  - Agree: E is fixed per image, like the ViT features x.
-  - Each step still uses it: its correction is placed at full resolution from [E, p_t, z_t].
-  - The CNN that does see the loop state (SPADE) scores the same (see P).
+- **If asked "then the CNN isn't really in the loop":** in C it is. Its U-Net is conditioned on (p, 4p(1−p), z) every step; freezing that state at step 1 costs −2.20 / −1.58 at K4 and the loop goes backwards (P2, panel urban/2064).
 
 ## 4. Spatial memory z (stride 4)
 
@@ -80,13 +81,14 @@ Recommendation: imglr3. SPADE goes on slide P.
   |---|---|---|---|
   | imglr3 s0 / s1 | 61.54 / 61.76 | −2.43 / −2.91 | −2.38 / −1.98 |
   | U-Net SPADE s0 / s1 | 61.77 / 61.33 | −2.36 / −2.06 | −2.06 / −1.59 |
+  | **C s0 / s1** | 61.71 / 61.62 | −3.26 / −2.33 | −2.39 / −3.01 |
   | one-step | 55.34 | +1.24 | +0.43 |
 
-  Per tile (imglr3, both seeds agree): z helps 339 tiles, hurts 50. z at stride 16 instead of 4: −0.36 (a10).
+  Per tile (both seeds agree): z helps 343 tiles, hurts 53 for C (imglr3: 339 / 50). z at stride 16 instead of 4: −0.36 (a10).
 - **Examples:**
-  - imglr3 gallery `uses_z/` (urban/1827): row 2 shows K4 vs K4 with z reset, and where they differ.
+  - C gallery `uses_z/` (urban/1678, urban/3868): row 2 shows K4 vs K4 with z reset, and where they differ. C picks rural/672: z reset 68.2 → 57.8.
   - [attempt10 gallery](../attempt10_examples/README.md) `uses_z/01_urban_3868.jpg`: with z reset, false road appears on bare ground.
-  - Ranked tile ids for a custom figure: `project_a/cli/weights/c2_rankings/ids_z_helps.txt`.
+  - Ranked tile ids for a custom figure: `project_a/cli/weights/c2_rankings_c/ids_z_helps.txt`.
   - Chart: ksweep_ema.csv, set=ordinary, group=all, quality vs K for each mode.
 - **Caveats:** these are inference-time interventions, not retrained controls: they show the model uses z, not that training without z would be worse. z shrinks by about half per step.
 
@@ -121,7 +123,7 @@ Recommendation: imglr3. SPADE goes on slide P.
   |---|---|---|---|---|---|
   | head C | 60.12 / 59.70 | 81.3 / 81.0 | 12.7 / 12.7 | +0.14 / +0.01 | 123,741 |
   | B0 | 59.42 / 59.51 | 76.3 / 76.2 | 16.2 / 16.3 | +0.42 / +0.13 | 1,109 |
-  | imglr3 (today) | 61.23 / 61.28 | 78.2 / 78.6 | 17.8 / 17.8 | +0.95 / +1.24 | 942 |
+  | C (presented) | 61.28 / 61.23 | 78.7 / 78.0 | 17.8 / 17.5 | +1.11 / +1.02 | 720 |
 
 - **Examples:**
   - [cldice_pinholes/urban_3663_zoom.png](../cldice_pinholes/urban_3663_zoom.png): the TA's own example.
@@ -133,7 +135,7 @@ Recommendation: imglr3. SPADE goes on slide P.
 ## 7b. T2: supervise 6 steps, weighted, with EMA
 
 - **Claim:** supervising beyond K4 (steps 5–6) keeps the loop from drifting after K4 and makes the K1→K4 gain stable across seeds.
-- **Design decision:** train with 6 steps instead of 4, per-step loss weights 1, 1, 0.4, 2, 0.3, 0.3 (largest on K4), and EMA weights (decay 0.999). Every later model (imglr3, ViT-L) builds on T2.
+- **Design decision:** train with 6 steps instead of 4, per-step loss weights 1, 1, 0.4, 2, 0.3, 0.3 (largest on K4), and EMA weights (decay 0.999). Every later model (imglr3, C, ViT-L) builds on T2.
 - **Comparable models:** K2b-e80 = K2b trained for 80 epochs (4 steps, equal weights); T2-e80 = same plus the T2 recipe. 2 seeds. See architecture_timeline (T2 rows) and outstanding_diagnostics §E (E4).
 - **Scores** (EMA, k_tables §1; K8 from reeval raw weights):
 
@@ -142,8 +144,9 @@ Recommendation: imglr3. SPADE goes on slide P.
   | K2b-e80 | 60.59 | 60.55 / 61.21 | +0.40 / +0.97 | 0.00 / −0.34 |
   | T2 | 60.99 | 61.31 / 61.26 | **+0.72 / +0.72** | −0.04 / −0.13 |
   | imglr3 (built on T2) | 61.25 | 61.54 / 61.76 | +0.95 / +1.24 | −0.05 / −0.09 (EMA) |
+  | C (built on T2) | 61.25 | 61.71 / 61.62 | +1.11 / +1.02 | −0.06 / −0.06 (EMA) |
 
-  Full K0–K8 curves for T2 and imglr3: ksweep_ema.csv (no K-sweep for K2b-e80).
+  Full K0–K8 curves for T2, imglr3 and C: ksweep_ema.csv (no K-sweep for K2b-e80). T2 is also what keeps the SPADE stacks flat after K4 (P2: B, C vs A).
 - **Examples:** [K2b-e80 vs T2 same-tile gallery](../compare_e80_t2_k2b_unetmid/README.md):
   - `T2_beats_K2b80/` (urban/3951, rural/3046);
   - `T2_late/` (rural/275, urban/2440): T2 still improving at steps 2–4;
@@ -164,7 +167,7 @@ Recommendation: imglr3. SPADE goes on slide P.
 - **Comparable models:**
   - unetmid = the same U-Net without the conditioning, 80 epochs.
   - b0-cnncat / b0-spade = flat CNN with the state concatenated / SPADE-conditioned, 40 epochs.
-  - imglr3 = reference.
+  - C = SPADE + T2 + imglr3, the presented model (P2).
   - See architecture_timeline rows 8, 23, 24 and k_tables.
 - **Scores** (2-seed means; steps 2→4 = K4 − K2):
 
@@ -175,9 +178,10 @@ Recommendation: imglr3. SPADE goes on slide P.
   | unetmid | 80 | 60.91 | +0.83 | +0.23 | 0.22 % (raw weights) |
   | **U-Net SPADE** | 80 | 61.20 | +0.85 | +0.27 | 0.31 % |
   | imglr3 | 80 | 61.25 | +1.09 | +0.30 | 0.26 % |
+  | **C** (SPADE + T2 + imglr3) | 80 | 61.25 | +1.06 | +0.33 | – |
 
   K-sweep: ksweep_ema.csv. SPADE peaks at K4 and drops 0.34 by K8; imglr3 stays flat.
-- **Examples:** none for SPADE yet (SCC job, see end). Use the table plus a quality-vs-K chart (imglr3 vs SPADE vs T2).
+- **Examples:** use C's (P2). Chart: quality vs K for U-Net SPADE vs C vs T2 (ksweep_ema.csv).
 - **Caveats:**
   - +0.29 over unetmid is noise.
   - SPADE changes slightly more pixels late, but past K4 those changes break more than they fix (trained for 4 steps, not T2's 6).
@@ -188,7 +192,7 @@ Recommendation: imglr3. SPADE goes on slide P.
 
 - **Claim:** SPADE (CNN sees the state), T2 (6 supervised steps) and imglr3 (image CNN lr ×3) fix different things, so stacking them should add up.
 - **Design decision:** three 80-epoch, 2-seed runs on U-Net SPADE: A = + imglr3, B = + T2, C = + T2 + imglr3. Same evaluator and diags as the other candidates ([handoff](../stacked_spade_runs_handoff.md)).
-- **Comparable models:** U-Net SPADE (base, section P), imglr3 (presented reference). Run names in the handoff; K-sweeps in ksweep_ema.csv as `SPADE+imglr3 (A)`, `SPADE+T2 (B)`, `SPADE+T2+imglr3 (C)`.
+- **Comparable models:** U-Net SPADE (base, section P), imglr3 (reference). **C is the presented model.** Run names in the handoff; K-sweeps in ksweep_ema.csv as `SPADE+imglr3 (A)`, `SPADE+T2 (B)`, `SPADE+T2+imglr3 (C)`.
 - **Scores** (EMA, ksweep; s0 / s1, 2-seed mean in brackets):
 
   | Model | Score | K4 | K4−K1 | Steps 2→4 | K8−K4 | BIoU K4 | Loop checks |
@@ -234,7 +238,7 @@ Recommendation: imglr3. SPADE goes on slide P.
   - imglr3 on top of SPADE halves the image-CNN gradient norm (0.06–0.07 vs 0.09–0.12 at ep80; SPADE's CNN isn't grad-starved like T2's) and A is the worst run; adding T2 (C) cancels that.
   - T2 is what makes the stacks flat after K4 (B, C: −0.05 to −0.06 vs SPADE / A −0.15 to −0.94).
   - C has +0.27M parameters over imglr3 (4.29M vs ~4.03M core).
-  - If C is presented, it answers "the CNN isn't really in the loop" directly: its CNN is conditioned on (p, 4p(1−p), z) at every step, and the ablation shows the model relies on that (frozen state −2.20 / −1.58 at K4).
+  - C answers "the CNN isn't really in the loop" directly: its CNN is conditioned on (p, 4p(1−p), z) at every step, and the ablation shows the model relies on that (frozen state −2.20 / −1.58 at K4).
   - The ablation is inference-time on frozen weights: it shows reliance, not that training without the conditioning is worse (retrained: U-Net SPADE vs unetmid +0.29, noise).
   - One-step control is the T2 recipe at 4.03M parameters; C has 4.29M. Gap ~2.4 at K4 vs ~0.3 from the extra U-Net SPADE capacity elsewhere.
 
@@ -244,7 +248,7 @@ Recommendation: imglr3. SPADE goes on slide P.
 
 | Example | Command (team `project_a/cli`) |
 |---|---|
-| SPADE gallery (needed if SPADE is presented) | `qsub -p 0 jobs/examples.sh fdzeolla-attempt11-k2b-unetmid-spade-e80 0 refiner_ema --tiles` |
+| U-Net SPADE gallery (optional; C is presented) | `qsub -p 0 jobs/examples.sh fdzeolla-attempt11-k2b-unetmid-spade-e80 0 refiner_ema --tiles` |
 | Same tiles: T2 vs imglr3 vs SPADE | `$DIAG/run_diag.sh compare_runs.py --scores-root weights/reeval_s0 --n 4 --runs T2-e80-ema=fdzeolla-attempt11-k2b-t2-e80:refiner_ema imglr3-e80-ema=fdzeolla-attempt11-k2b-t2-imglr3-e80:refiner_ema spade-e80-ema=fdzeolla-attempt11-k2b-unetmid-spade-e80:refiner_ema --out weights/compare_spade_ema` |
 | No-CNN panels (slide 3) | `qsub -p 0 jobs/examples.sh fdzeolla-attempt11-b0-noimg 0` |
 
