@@ -23,10 +23,16 @@ RUNS = [  # (label, run folder) in slide order
     ("T2 s1", "fdzeolla-attempt11-k2b-t2-e80-s1"),
     ("imglr3 s0", "fdzeolla-attempt11-k2b-t2-imglr3-e80"),
     ("imglr3 s1", "fdzeolla-attempt11-k2b-t2-imglr3-e80-s1"),
+    ("SPADE + T2 + imglr3 (C) s0", "fdzeolla-attempt11-k2b-t2-unetmid-spade-imglr3-e80"),
+    ("SPADE + T2 + imglr3 (C) s1", "fdzeolla-attempt11-k2b-t2-unetmid-spade-imglr3-e80-s1"),
     ("unetmid s0", "fdzeolla-attempt11-k2b-unetmid-e80"),
     ("unetmid s1", "fdzeolla-attempt11-k2b-unetmid-e80-s1"),
     ("U-Net SPADE s0", "fdzeolla-attempt11-k2b-unetmid-spade-e80"),
     ("U-Net SPADE s1", "fdzeolla-attempt11-k2b-unetmid-spade-e80-s1"),
+    ("SPADE + imglr3 (A) s0", "samc-attempt11-k2b-unetmid-spade-imglr3-e80"),
+    ("SPADE + imglr3 (A) s1", "samc-attempt11-k2b-unetmid-spade-imglr3-e80-s1"),
+    ("SPADE + T2 (B) s0", "tant1-attempt11-k2b-t2-unetmid-spade-e80"),
+    ("SPADE + T2 (B) s1", "tant1-attempt11-k2b-t2-unetmid-spade-e80-s1"),
     ("K2b-e80 s0", "fdzeolla-attempt11-k2b-e80"),
     ("K2b-e80 s1", "fdzeolla-attempt11-k2b-e80-s1"),
     ("one-step", "fdzeolla-attempt11-k2b-onestep-e80"),
@@ -36,11 +42,21 @@ KSWEEPS = [  # (label, ksweep folder)
     ("T2 s1 EMA", "T2-e80-s1-ema"),
     ("imglr3 s0 EMA", "imglr3-e80-ema"),
     ("imglr3 s1 EMA", "imglr3-e80-s1-ema"),
+    ("C s0 EMA", "spade-t2lr3-ema"),
+    ("C s1 EMA", "spade-t2lr3-s1-ema"),
     ("one-step EMA", "onestep-e80-ema"),
     ("ViT-L s0 EMA", "vitl-e80-ema"),
     ("ViT-L s1 EMA", "vitl-e80-s1-ema"),
     ("U-Net SPADE s0 EMA", "spade-e80-ema"),
     ("U-Net SPADE s1 EMA", "spade-e80-s1-ema"),
+    ("A s0 EMA", "spade-lr3-ema"),
+    ("A s1 EMA", "spade-lr3-s1-ema"),
+    ("B s0 EMA", "spade-t2-ema"),
+    ("B s1 EMA", "spade-t2-s1-ema"),
+]
+SPADE_ABL = [  # (label, ksweep folder from ksweep.py --interventions plain spade_frozen spade_off --kmax 4)
+    ("C s0 EMA", "spade-t2lr3-ema-spadeabl"),
+    ("C s1 EMA", "spade-t2lr3-s1-ema-spadeabl"),
 ]
 METRICS = [("quality", "Quality"), ("iou", "IoU"), ("cldice", "clDice"), ("biou", "BIoU")]
 FINAL_EPOCH = 80
@@ -104,8 +120,11 @@ MODELS = [  # (model, [run folders of its seeds]) for the summary table
     ("ViT-L + imglr3", ["fdzeolla-attempt11-k2b-t2-vitl-imglr3-e80", "fdzeolla-attempt11-k2b-t2-vitl-imglr3-e80-s1"]),
     ("T2", ["fdzeolla-attempt11-k2b-t2-e80", "fdzeolla-attempt11-k2b-t2-e80-s1"]),
     ("imglr3", ["fdzeolla-attempt11-k2b-t2-imglr3-e80", "fdzeolla-attempt11-k2b-t2-imglr3-e80-s1"]),
+    ("SPADE + T2 + imglr3 (C)", ["fdzeolla-attempt11-k2b-t2-unetmid-spade-imglr3-e80", "fdzeolla-attempt11-k2b-t2-unetmid-spade-imglr3-e80-s1"]),
     ("unetmid", ["fdzeolla-attempt11-k2b-unetmid-e80", "fdzeolla-attempt11-k2b-unetmid-e80-s1"]),
     ("U-Net SPADE", ["fdzeolla-attempt11-k2b-unetmid-spade-e80", "fdzeolla-attempt11-k2b-unetmid-spade-e80-s1"]),
+    ("SPADE + T2 (B)", ["tant1-attempt11-k2b-t2-unetmid-spade-e80", "tant1-attempt11-k2b-t2-unetmid-spade-e80-s1"]),
+    ("SPADE + imglr3 (A)", ["samc-attempt11-k2b-unetmid-spade-imglr3-e80", "samc-attempt11-k2b-unetmid-spade-imglr3-e80-s1"]),
     ("K2b-e80", ["fdzeolla-attempt11-k2b-e80", "fdzeolla-attempt11-k2b-e80-s1"]),
     ("one-step control", ["fdzeolla-attempt11-k2b-onestep-e80"]),
 ]
@@ -121,6 +140,12 @@ RUN_KSWEEP = {  # run folder -> its EMA ksweep folder (stressed IoU / clDice / B
     "fdzeolla-attempt11-k2b-t2-vitl-e80-s1": "vitl-e80-s1-ema",
     "fdzeolla-attempt11-k2b-unetmid-spade-e80": "spade-e80-ema",
     "fdzeolla-attempt11-k2b-unetmid-spade-e80-s1": "spade-e80-s1-ema",
+    "fdzeolla-attempt11-k2b-t2-unetmid-spade-imglr3-e80": "spade-t2lr3-ema",
+    "fdzeolla-attempt11-k2b-t2-unetmid-spade-imglr3-e80-s1": "spade-t2lr3-s1-ema",
+    "samc-attempt11-k2b-unetmid-spade-imglr3-e80": "spade-lr3-ema",
+    "samc-attempt11-k2b-unetmid-spade-imglr3-e80-s1": "spade-lr3-s1-ema",
+    "tant1-attempt11-k2b-t2-unetmid-spade-e80": "spade-t2-ema",
+    "tant1-attempt11-k2b-t2-unetmid-spade-e80-s1": "spade-t2-s1-ema",
 }
 
 
@@ -232,6 +257,26 @@ def part2():
             s = j["sets"][set_name]
             p, r, n = (s[i]["all"][4]["quality"] for i in ("plain", "reset", "nofb"))
             out.append(f"| {label} | {set_name} | {fmt(p)} | {fmt(r)} | {fmt(r - p, True)} | {fmt(n)} | {fmt(n - p, True)} |")
+    out.append("")
+    out += ["### SPADE state ablation (C, quality K0..K4)", "",
+            "state-frozen = the U-Net's SPADE input stays the step-1 state (y0, z0), so E is fixed at E_1; "
+            "spade-off = gamma = beta = 0 at every step (E image-only). Same frozen EMA weights; ksweep run to K4 only.", "",
+            "| Model | Set | Mode | K0 | K1 | K2 | K3 | K4 | K4−K1 | Δ K4 vs plain | BIoU K4 |",
+            "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for label, d in SPADE_ABL:
+        path = os.path.join("ksweep", d, "ksweep.json")
+        if not os.path.exists(path):
+            out.append(f"| {label} | – | not available | | | | | | | | |")
+            continue
+        sets = json.load(open(path))["sets"]
+        for set_name in ("ordinary", "stress"):
+            p4 = sets[set_name]["plain"]["all"][4]["quality"]
+            for mode in ("plain", "spade_frozen", "spade_off"):
+                v = sets[set_name][mode]["all"]
+                q = [x["quality"] for x in v]
+                delta = "–" if mode == "plain" else fmt(q[4] - p4, True)
+                out.append(f"| {label} | {set_name} | { {'spade_frozen': 'state-frozen', 'spade_off': 'spade-off'}.get(mode, mode)} | " + " | ".join(fmt(x) for x in q)
+                           + f" | {fmt(q[4] - q[1], True)} | {delta} | {fmt(v[4]['biou'])} |")
     out.append("")
     out += ["### By domain and stress family (quality, plain loop)", "",
             "| Model | Set | Group | K1 | K4 | K4−K1 |", "|---|---|---|---|---|---|"]

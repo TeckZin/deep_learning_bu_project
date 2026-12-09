@@ -185,3 +185,27 @@ Cross-model ids (`ids_cross_model.txt`, top 3 per list): z helps rural/81, urban
 Next: `examples.py --ids weights/c2_rankings/ids_cross_model.txt --tiles` on SCC for imglr3 s0, T2, K2b-e80, ViT-L s0 (all `refiner_ema`).
 
 13:30 Dec 8: ViT-L + imglr3 s1 done (EMA score 62.43, best single fold-0 checkpoint; 2-seed 62.17 vs ViT-L 62.16). Queued (`-p 0`, wide list): export EMA s1 9166653 → `submissions/attempt11_vitl_imglr3_e80_s1_ema_fold0`; reeval rows `vitl-imglr3-e80-ema` s0 9166654, s1 9166655. No ksweep (ViT-L ksweeps cover the architecture).
+
+## J. Dec 9: presentation material for C (SPADE + T2 + imglr3), kept separate from imglr3
+
+C and imglr3 tie (2-seed score 61.25 each); the presented model is picked at 16:30. Everything for C goes to its own folders, never into imglr3's.
+Submitted 10:08 (`-p 0`, wide GPU list, from the fdzeolla checkout; script hashes match the repo):
+
+| Job | ID | Output |
+|---|---|---|
+| C s0 EMA gallery `--tiles` (random, improves, late, uses_z, worst, best) | 9186226 | `weights/fdzeolla-attempt11-k2b-t2-unetmid-spade-imglr3-e80/fold0/examples_ema/` |
+| reeval row `spade-t2lr3-ema` into `reeval_s0` | 9186227 | `weights/reeval_s0/spade-t2lr3-ema/` |
+| progression a7 → a10 → B0 → K2b → K2b-e80 → T2-ema → imglr3-ema → spade-t2lr3-ema (after 9186227) | 9186228 | `weights/compare_progression_c_ema` |
+| C s0 EMA, C's own picks rural/672, urban/3544, rural/540 (`--ids --tiles`) | 9186243 | `.../fold0/examples_ema_ids/` |
+
+Local (no GPU): `diag/rank_examples.py` on C's s0/s1 ksweep counts → `project_a/cli/weights/c2_rankings_c/` (z helps 343 / hurts 53, K4 > K1 290 / < 69; imglr3 339 / 50, 275 / 69).
+"Both help, every step improves, both seeds": 41 tiles for C (imglr3 46); top rural/672, rural/2576, rural/280, rural/741, rural/725, urban/2365, urban/3544, rural/540.
+imglr3's picks don't transfer (rural/2708 fails on C s0). Stacked SPADE K-sweeps added to `slide_kit/ksweep_ema.csv`; slide kit section P2.
+All 4 jobs exit 0 (10:43). reeval_s0 row spade-t2lr3-ema 61.28, 12/12, holes 720 / 659. Repo galleries built locally (`--share`): `attempt11_spade_t2lr3_e80_ema_examples` (7 MB), `attempt11_spade_t2lr3_e80_ema_picks` (0.6 MB), `progression_a7_to_spade_t2lr3_ema` (47 MB).
+
+**SPADE state ablation (Dec 9, user go 11:20).** Does C's CNN use the loop state? `diag/ksweep.py --kmax 4 --interventions plain spade_frozen spade_off` on C s0/s1 EMA (frozen weights; shows reliance, not necessity):
+spade_frozen = the CNN always gets the step-1 state (y0, z0), so E stays at its step-1 value; spade_off = gamma = beta = 0 (C's zero-init start = cond none).
+Jobs 9187271 (s0), 9187272 (s1) → `weights/ksweep/spade-t2lr3[-s1]-ema-spadeabl/`. Test: `tests/test_ksweep_spade.py` (passes locally, 210 tests total, and on SCC). ksweep.py synced to SCC `code/fdzeolla/diag` (md5 6e7d4c10; previous = HEAD 4cf6927f).
+Reading: a clear K4 drop (> 0.5) → the CNN is really in the loop (argument for presenting C); ~0 → it acts like imglr3's fixed E (present imglr3).
+Done 12:55 (exit 0; plain reproduces the ksweep exactly). K4 vs plain, s0 / s1: spade_frozen −2.20 / −1.58 (K4−K1 −1.10 / −0.56: the loop goes backwards), spade_off −0.82 / −1.16 (K4−K1 +1.20 / +1.03 kept, K1 −0.92 / −1.16); BIoU −1.4 to −2.0 in both. → C's CNN is in the loop. Table in slide kit §P2. C one-step control: on hold (user).
+SPADE ablation panels (user go 13:10): new `diag/spade_panels.py` (+ `tests/test_spade_panels.py`; synced to SCC, md5 3a12dbc3) draws plain / state frozen / SPADE off rows (K1, K2, K4 errors, K4 probability) plus |E_t − E_1| U-Net change maps. Job 9189110 on C s0 EMA, tiles rural/302, rural/418, urban/2064, rural/63, urban/3520 (both modes hurt on both seeds, loop gains) → `weights/spade_panels_c_s0` → `docs/experiments/c_spade_ablation_panels/` (done 13:05, exit 0, 2.1 MB; per-tile K4 matches the ablation ksweep; U-Net change |E4 − E1| 31–36 % of |E1|).
