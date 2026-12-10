@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="540" viewBox="0 0 1180 540" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+    <marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#d08a00"/>
+    </marker>
+    <style>
+      .frozen { fill: #eef0f3; stroke: #8a94a6; stroke-width: 1.5; }
+      .mod    { fill: #e8f0fe; stroke: #3b6fd8; stroke-width: 1.5; }
+      .t   { font-size: 15px; font-weight: bold; fill: #1a1a1a; text-anchor: middle; }
+      .n   { font-size: 12px; font-weight: normal; fill: #3b6fd8; }
+      .s   { font-size: 12.5px; fill: #333; text-anchor: middle; }
+      .sl  { font-size: 12.5px; fill: #333; }
+      .lab { font-size: 12px; fill: #555; font-style: italic; }
+      .slab { font-size: 12px; fill: #a86e00; font-style: italic; }
+      .ln  { stroke: #444; stroke-width: 1.5; fill: none; }
+      .st  { stroke: #d08a00; stroke-width: 2.2; fill: none; }
+    </style>
+  </defs>
+  <rect width="1180" height="540" fill="#ffffff"/>
+
+  <!-- title + legend -->
+  <text x="20" y="28" font-size="17" font-weight="bold" fill="#1a1a1a">Model C: recurrent refiner (4.29M trained parameters)</text>
+  <rect x="640" y="15" width="14" height="14" class="frozen"/><text x="660" y="27" class="sl">frozen, run once</text>
+  <rect x="780" y="15" width="14" height="14" class="mod"/><text x="800" y="27" class="sl">trained</text>
+  <path d="M870,22 H905" class="st"/><text x="912" y="27" class="sl">loop state: y = answer, z = memory</text>
+
+  <!-- ===== once per image ===== -->
+  <rect x="40" y="58" width="160" height="66" rx="6" class="frozen"/>
+  <text x="120" y="86" class="t">Image</text>
+  <text x="120" y="106" class="s">RGB tile</text>
+
+  <rect x="250" y="58" width="210" height="66" rx="6" class="frozen"/>
+  <text x="355" y="84" class="t">DINOv2 ViT-S/14</text>
+  <text x="355" y="104" class="s">features x, 1/16 resolution</text>
+
+  <rect x="510" y="58" width="200" height="66" rx="6" class="frozen"/>
+  <text x="610" y="84" class="t">H0 head</text>
+  <text x="610" y="104" class="s">first guess y0 (blurry)</text>
+
+  <rect x="760" y="58" width="200" height="66" rx="6" class="mod"/>
+  <text x="860" y="84" class="t">Memory init <tspan class="n">9k</tspan></text>
+  <text x="860" y="104" class="s">first memory z0 from x, y0</text>
+
+  <path d="M200,91 H248" class="ln" marker-end="url(#a)"/>
+  <path d="M460,91 H508" class="ln" marker-end="url(#a)"/>
+  <path d="M710,91 H758" class="ln" marker-end="url(#a)"/>
+  <!-- x also feeds memory init -->
+  <path d="M400,58 V44 H860 V56" class="ln" marker-end="url(#a)"/>
+  <text x="630" y="40" class="lab">x</text>
+
+  <!-- ===== loop frame ===== -->
+  <rect x="20" y="152" width="1140" height="292" rx="10" fill="none" stroke="#3b6fd8" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="36" y="432" font-size="13.5" font-weight="bold" fill="#3b6fd8">step(): the same weights repeated K = 4 times</text>
+
+  <!-- state bus: y_t (answer logits, full res) and z_t (memory, 16 ch at 1/4 res) -->
+  <path d="M170,186 H1124" class="st"/>
+  <text x="200" y="178" class="slab">y_t, z_t</text>
+  <!-- step 1: y0, z0 enter the bus -->
+  <path d="M610,124 V184" class="st" marker-end="url(#o)"/>
+  <path d="M860,124 V184" class="st" marker-end="url(#o)"/>
+  <text x="616" y="146" class="slab">y0</text>
+  <text x="866" y="146" class="slab">z0  (step 1)</text>
+
+  <!-- frozen inputs into the loop (they cross the bus) -->
+  <path d="M100,124 V242" class="ln" marker-end="url(#a)"/>
+  <text x="106" y="222" class="lab">image</text>
+  <path d="M330,124 V242" class="ln" marker-end="url(#a)"/>
+  <text x="336" y="222" class="lab">x</text>
+
+  <!-- state drops into the modules that read it -->
+  <path d="M190,186 V242" class="st" marker-end="url(#o)"/>
+  <path d="M420,186 V242" class="st" marker-end="url(#o)"/>
+  <path d="M870,186 V242" class="st" marker-end="url(#o)"/>
+  <path d="M1010,186 V284" class="st" marker-end="url(#o)"/>
+  <text x="1016" y="236" class="slab">y_t</text>
+
+  <!-- module row -->
+  <rect x="40" y="244" width="200" height="108" rx="6" class="mod"/>
+  <text x="140" y="268" class="t">U-Net + SPADE <tspan class="n">277k</tspan></text>
+  <text x="140" y="290" class="s">full-res edge features E</text>
+  <text x="140" y="309" class="s">encoder: image only</text>
+  <text x="140" y="328" class="s">decoder modulated by</text>
+  <text x="140" y="344" class="s">answer, uncertainty, z_t</text>
+
+  <rect x="280" y="244" width="200" height="108" rx="6" class="mod"/>
+  <text x="380" y="268" class="t">Tokenizer <tspan class="n">633k</tspan></text>
+  <text x="380" y="290" class="s">one token per 16-px patch</text>
+  <text x="380" y="309" class="s">fuses x, E, y_t, z_t</text>
+
+  <rect x="520" y="244" width="200" height="108" rx="6" class="mod"/>
+  <text x="620" y="268" class="t">Core <tspan class="n">3.16M</tspan></text>
+  <text x="620" y="290" class="s">4-layer transformer</text>
+  <text x="620" y="309" class="s">every patch attends to the</text>
+  <text x="620" y="325" class="s">whole tile (2D RoPE)</text>
+
+  <rect x="760" y="244" width="200" height="108" rx="6" class="mod"/>
+  <text x="860" y="268" class="t">Spatial head <tspan class="n">214k</tspan></text>
+  <text x="860" y="290" class="s">tokens → correction dy</text>
+  <text x="860" y="309" class="s">at full res, aligned by E</text>
+  <text x="860" y="328" class="s">gated memory update z_t+1</text>
+
+  <path d="M240,298 H278" class="ln" marker-end="url(#a)"/>
+  <text x="252" y="292" class="lab">E</text>
+  <path d="M480,298 H518" class="ln" marker-end="url(#a)"/>
+  <path d="M720,298 H758" class="ln" marker-end="url(#a)"/>
+  <text x="739" y="290" class="lab" text-anchor="middle" font-size="11">tokens</text>
+  <!-- E also goes straight to the head at full resolution -->
+  <path d="M140,352 V384 H840 V354" class="ln" marker-end="url(#a)"/>
+  <text x="440" y="378" class="lab">E (full resolution, skips the patch grid)</text>
+
+  <!-- residual update -->
+  <circle cx="1010" cy="298" r="13" fill="#fff" stroke="#444" stroke-width="1.5"/>
+  <path d="M1003,298 H1017 M1010,291 V305" stroke="#444" stroke-width="1.8"/>
+  <path d="M960,298 H995" class="ln" marker-end="url(#a)"/>
+  <text x="970" y="290" class="lab">dy</text>
+  <text x="1012" y="336" class="s" font-size="11.5">y_t+1 = y_t + dy</text>
+
+  <!-- feedback: y_t+1 and z_t+1 become next step's y_t, z_t -->
+  <path d="M960,344 H985 V408 H1124 V186" class="st"/>
+  <path d="M1023,298 H1110 V186" class="st"/>
+  <circle cx="1110" cy="186" r="3.5" fill="#d08a00"/>
+  <circle cx="1124" cy="186" r="3.5" fill="#d08a00"/>
+  <text x="995" y="402" class="slab">z_t+1</text>
+  <text x="1040" y="290" class="slab">y_t+1</text>
+  <text x="1140" y="300" class="slab" transform="rotate(90 1140 300)" text-anchor="middle">next step</text>
+
+  <!-- output (bridges over the z wire) -->
+  <circle cx="1065" cy="298" r="3" fill="#444"/>
+  <path d="M1065,300 V470" stroke="#fff" stroke-width="7" fill="none"/>
+  <path d="M1065,300 V470" class="ln" marker-end="url(#a)"/>
+  <text x="1150" y="494" font-size="13.5" fill="#1a1a1a" text-anchor="end">after K steps: road mask = sigmoid(y_K) &gt; 0.5</text>
+</svg>

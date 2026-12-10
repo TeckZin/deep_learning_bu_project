@@ -9,6 +9,8 @@ Score = 0.2 K1 + 0.2 K2 + 0.4 K4 + 0.2 stress K4. Background for every claim: [d
 
 | Need | Location |
 |---|---|
+| Model diagram, presented model C = LITL Refiner (intro slide) | [litl_refiner_architecture.png](litl_refiner_architecture.png) (source [.svg](litl_refiner_architecture.svg), regenerate with `python3 make_model_diagram.py .`; per-module params from C's run.json) |
+| Image CNN of C (U-Net + SPADE, zoom-in of the "Full-Resolution CNN" box) | [unet_spade_cnn.png](unet_spade_cnn.png) (source [.svg](unet_spade_cnn.svg), regenerate with `python3 make_cnn_diagram.py .`; focus on where the carried state enters: SPADE γ/β on the bottleneck and every decoder level; U-Net muted; SPADE 49k params from `ImageUNet`, trunk_channels 16,32,48,64) |
 | Model descriptions (what each run changed) | [architecture_timeline.md](../architecture_timeline.md) (one row per run) |
 | Scores by K, stress, z-reset / no-feedback, urban/rural | [k_tables.md](../k_tables.md): Compact summary; §2 "Interventions at K4"; §2 "By domain" |
 | Older models on one evaluator (a7, a10, headC, B0, K2b) | `project_a/cli/weights/reeval_s0/table.md`, `reeval_s1/table.md` |
@@ -16,6 +18,7 @@ Score = 0.2 K1 + 0.2 K2 + 0.4 K4 + 0.2 stress K4. Background for every claim: [d
 | Image → mask examples, presented model (C) | [C gallery](../attempt11_spade_t2lr3_e80_ema_examples/README.md): random, improves, late, uses_z, worst, best; [C picked tiles](../attempt11_spade_t2lr3_e80_ema_picks/README.md) |
 | Same image across milestones (a7 → … → T2 → imglr3 → C) | [progression gallery](../progression_a7_to_spade_t2lr3_ema/README.md) |
 | Training curves, C | [s0](../attempt11_k2b_t2_unetmid_spade_imglr3_e80_curves/README.md), [s1](../attempt11_k2b_t2_unetmid_spade_imglr3_e80_s1_curves/README.md) |
+| Future work slides (6 items, 3-slide layout) | [future_work.md](future_work.md) |
 | Reference model imglr3 | [gallery](../attempt11_k2b_t2_imglr3_e80_ema_examples/README.md), [progression](../progression_a7_to_imglr3_ema/README.md) |
 
 Panel colors: white = road hit, red = false road, blue = missed road, black = background.
@@ -36,6 +39,7 @@ Presented: **C** (decided 12-09). It ties imglr3 on score, has the largest K4−
 
 - **Claim:** one self-attended token per patch (features + answer + memory) lets each patch revise its answer. A cross-attention decoder doesn't learn to revise.
 - **Design decision:** attempt10 replaced attempt7's decoder with a single encoder over fused tokens.
+  - Prior work: DiT (Fig. 5) cross-attention lost to adaLN-Zero at ~15% more FLOPs; RAFT concatenates context into every update; SAM adds its dense mask prompt to the image embedding. Cross-attention is for tokens not aligned with the image (text, queries). It would also cost a second N×N attention (N = 4096) and ~0.26M params per layer.
 - **Comparable models:** a7 = decoder, retrained on the a10 recipe; a10 = encoder. Both 40 epochs, seed 0. See architecture_timeline rows 0–1 and [attempt10_results.md](../attempt10_results.md).
 - **Scores** (reeval_s0):
 
@@ -44,8 +48,13 @@ Presented: **C** (decided 12-09). It ties imglr3 on score, has the largest K4−
   | a7 decoder | 57.64 | 57.80 | 57.73 | −0.07 | 4/12 |
   | a10 encoder | 59.66 | 59.59 | 59.85 | +0.27 | 9/12 |
 
+  - **Matched size (strongest point):** 4-layer a10 (~4.1M params) K4 59.91 vs a7 (4.02M) 57.73 → +2.2 at the same size and recipe (training eval, [attempt10_results.md](../attempt10_results.md)).
+  - Gain in every metric at K4: IoU +2.43, clDice +2.22, BIoU +1.36.
+  - Loop settles better: |dy| at t=8 0.48 (a7) vs 0.13 (a10).
+  - a7 plateaus (best epoch 35, +0.2 after epoch 25); a10 still rising at epoch 40. Train loss y4 0.463 vs 0.391.
+
 - **Examples:** progression gallery, `a10_beats_a7` (urban/2378, rural/2697): compare rows a7 and a10. `a7_late` shows the decoder not changing after K1.
-- **Caveats:** single seed, 40 epochs. a7 → a10 also added RoPE and the CNN (without the CNN, a10 still beats a7: 58.39 vs 57.73). 4 layers = 6 layers, so the gain is not from size.
+- **Caveats:** single seed, 40 epochs. a7 → a10 also added RoPE and the CNN (without the CNN, a10 still beats a7: 58.39 vs 57.73). Without RoPE (additive position), a10 still beats a7: 58.92 vs 57.73. No single run removes both RoPE and the CNN, and the minimal swap (`attempt10-xattn`) was never run, so claim "encoder design + its parts", anchored on the matched-size result.
 
 ## 3. Full-resolution image CNN inside the loop
 
@@ -126,6 +135,7 @@ Presented: **C** (decided 12-09). It ties imglr3 on score, has the largest K4−
   | C (presented) | 61.28 / 61.23 | 78.7 / 78.0 | 17.8 / 17.5 | +1.11 / +1.02 | 720 |
 
 - **Examples:**
+  - **Ready slide:** [pinhole_slide.png](pinhole_slide.png) (16:9), figure only [pinhole_skeleton_strip.png](pinhole_skeleton_strip.png): same crop as the TA example, with the Zhang skeleton in red (8,486 px with holes vs 2,355 filled). Regenerate: `project_a/cli/.venv/bin/python make_pinhole_slide.py`.
   - [cldice_pinholes/urban_3663_zoom.png](../cldice_pinholes/urban_3663_zoom.png): the TA's own example.
   - [head C gallery](../attempt11_examples/README.md): speckled roads at full-tile scale.
 - **Caveats:**
