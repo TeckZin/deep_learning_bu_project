@@ -1,8 +1,11 @@
 # Plan from here: loop, scale, length, ablations, images (updated 2026-12-03)
 
+> **Historical note.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../README.md) and [architecture_timeline.md](../experiments/architecture_timeline.md).
+
+
 Current best: **K2b** (attempt11 + B0 loss + `--damage-strength 0.25,1`), fold 0, 40 epochs: score 59.74
 (seeds 59.70 / 59.77), K1 -> K4 +0.52. Recipe and flags: [`attempt11_design.md`](attempt11_design.md);
-all runs: [`attempt11_results.md`](attempt11_results.md); loop work: [`loop_improvement_plan.md`](loop_improvement_plan.md).
+all runs: [`attempt11_results.md`](../experiments/attempt11_results.md); loop work: [`loop_improvement_plan.md`](../experiments/DatedDevelopmentPlans/loop_improvement_plan.md).
 How to submit runs on the SCC: [`../SCC.md`](../SCC.md).
 
 The plan, in order:
@@ -24,7 +27,7 @@ Rules for every run:
 - Passing all 12 loop checks is the minimum, not the goal.
 - K2b's K4 - K1 = +0.52 is the number to beat.
 
-**What we know (round 1, [`loop_improvement_plan.md`](loop_improvement_plan.md)):**
+**What we know (round 1, [`loop_improvement_plan.md`](../experiments/DatedDevelopmentPlans/loop_improvement_plan.md)):**
 - Late steps churn: they fix about as many pixels as they break (K2->3: 621 fixed vs 594 broken ppm).
 - From K2 on, steps re-read the same uncertain pixels (79-95% overlap with the previous K).
 - Every way of forcing later steps to work so far costs K1 about as much as it gains at K4:
@@ -104,5 +107,5 @@ Rerun on the final model so the numbers are comparable.
 **Tools:**
 - `examples.py` for per-run galleries.
 - `diag/compare.py` on the SCC for same-image comparisons. Example output:
-  [`attempt11_k2b_cap2_b0_compare/`](attempt11_k2b_cap2_b0_compare/README.md).
+  [`attempt11_k2b_cap2_b0_compare/`](../experiments/attempt11_k2b_cap2_b0_compare/README.md).
 - `curves.py` for training curves.

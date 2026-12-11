@@ -1,4 +1,4 @@
-"""--skel-recall-weight (docs/experiments/next_round_plan.md §2): skeleton recall loss, hole-proof by construction."""
+"""--skel-recall-weight (docs/experiments/DatedDevelopmentPlans/next_round_plan.md §2): skeleton recall loss, hole-proof by construction."""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

@@ -1,4 +1,4 @@
-"""Can an uncertainty-picked pixel budget find the errors? (K7 go/no-go, docs/experiments/loop_improvement_plan.md)
+"""Can an uncertainty-picked pixel budget find the errors? (K7 go/no-go, docs/experiments/DatedDevelopmentPlans/loop_improvement_plan.md)
 
 Per K in (0, 1, 2, 3, 4), pooled over the fold (ordinary, and stress with --stress-manifest), split by domain:
   - errors: wrong pixels at p >= 0.5 (valid only); share that are confidently wrong (p < 0.1 or > 0.9) and in

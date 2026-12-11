@@ -1,4 +1,4 @@
-"""--image-lr-mult (docs/experiments/next_round_plan.md): separate learning rate for the image CNN."""
+"""--image-lr-mult (docs/experiments/DatedDevelopmentPlans/next_round_plan.md): separate learning rate for the image CNN."""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

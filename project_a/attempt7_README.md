@@ -1,3 +1,5 @@
+> **Historical (attempt7 era, up to 2026-11-25).** Describes the staff-baseline submission (`predict.py --baseline`, K=4, 32×32 tokens). The final model is C (LITL Refiner): see the [root README](../README.md).
+
 # EC523 Project A: Road Segmentation with a Recurrent Refiner
 
 Inference code for our Project A submission. Given a folder of RGB images, it

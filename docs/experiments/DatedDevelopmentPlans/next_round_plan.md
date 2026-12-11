@@ -1,6 +1,9 @@
 # Next round (from 2026-12-06 evening): T2 base, combine, image LR, loss, inputs per step, encoder
 
-Background: [results_since_loop_round1.md](results_since_loop_round1.md). The recursion recipe is set to **T2** (6 train
+> **Historical: dated plan.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../../README.md) and [architecture_timeline.md](../architecture_timeline.md).
+
+
+Background: results_since_loop_round1.md (file not in the repo). The recursion recipe is set to **T2** (6 train
 steps, weights 1,1,.4,2,.3,.3, EMA 0.999) at **80 epochs**: T2-e80 scores 60.94 (60.98/60.90) on fold 0, K4−K1 +0.69, K8 = K4.
 Every new run below is **one change vs T2-e80**, at 80 epochs with 2 seeds, and is compared at matched epochs, raw and EMA.
 

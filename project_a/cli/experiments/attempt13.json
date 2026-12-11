@@ -1,5 +1,5 @@
 {
-  "comment": "attempt13 (docs/experiments/confidence_ordered_refinement.md, C1 + C2): the K2b recipe (attempt11 + B0 loss: edge 4, dice 0.25, no clDice; y0 damage of random strength 0.25-1) on the attempt13 architecture, which commits pixels with |logit| > memory.commit_tau after each step (from step 1 on; they never change again) and feeds the commit map to tok_y and the head. One change vs K2b: the architecture. Set tau from C0 with --set memory.commit_tau=T.",
+  "comment": "attempt13 (docs/experiments/DatedDevelopmentPlans/confidence_ordered_refinement.md, C1 + C2): the K2b recipe (attempt11 + B0 loss: edge 4, dice 0.25, no clDice; y0 damage of random strength 0.25-1) on the attempt13 architecture, which commits pixels with |logit| > memory.commit_tau after each step (from step 1 on; they never change again) and feeds the commit map to tok_y and the head. One change vs K2b: the architecture. Set tau from C0 with --set memory.commit_tau=T.",
   "run": "attempt13",
   "arch": "attempt13",
   "h0_scheme": "oof",

@@ -1,4 +1,4 @@
-"""R3 (docs/experiments/loop_architecture_review.md §5, next_round_plan.md §3): fixed, not learned, error maps of
+"""R3 (docs/experiments/DatedDevelopmentPlans/loop_architecture_review.md §5, next_round_plan.md §3): fixed, not learned, error maps of
 the current answer y_t, given to tok_y and the dense head as extra input channels.
 
 From the binary road mask b = (y_t > 0), detached, with max-pool morphology only (GPU, no learned weights):

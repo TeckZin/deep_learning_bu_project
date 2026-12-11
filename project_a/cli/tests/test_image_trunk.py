@@ -1,4 +1,4 @@
-"""image.trunk (B1, docs/experiments/loop_architecture_review.md): flat full-res CNN vs image-only U-Net."""
+"""image.trunk (B1, docs/experiments/DatedDevelopmentPlans/loop_architecture_review.md): flat full-res CNN vs image-only U-Net."""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

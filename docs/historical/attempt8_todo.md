@@ -1,5 +1,8 @@
 # attempt8 TODO
 
+> **Historical note.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../README.md) and [architecture_timeline.md](../experiments/architecture_timeline.md).
+
+
 Goal: keep attempt7's connectivity gain (clDice 71.2) and win back the edges.
 
 ## Setup

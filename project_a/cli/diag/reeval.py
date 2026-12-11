@@ -1,6 +1,6 @@
 """G1: re-evaluate finished runs with ONE evaluator, for the presentation waterfall.
 
-docs/experiments/presentation_plan.md §4. Older runs logged different things (attempt7/attempt10: K4 only, no stress
+docs/experiments/DatedDevelopmentPlans/presentation_plan.md §4. Older runs logged different things (attempt7/attempt10: K4 only, no stress
 set), so their history.csv rows are not comparable to later ones. This scores every checkpoint the same way:
 
   ordinary fold-<k> val tiles: K = 0, 1, 2, 4, 8 -> quality, IoU, clDice, BIoU (pixel-pooled, like train.py)

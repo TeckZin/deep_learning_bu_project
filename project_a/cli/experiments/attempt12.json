@@ -1,5 +1,5 @@
 {
-  "comment": "attempt12 (docs/experiments/loop_architecture_review.md, A1): the K2b recipe (attempt11 + B0 loss: edge 4, dice 0.25, no clDice; y0 damage of random strength 0.25-1) on the attempt12 architecture, which also carries the core's output tokens between steps. One change vs K2b: the architecture.",
+  "comment": "attempt12 (docs/experiments/DatedDevelopmentPlans/loop_architecture_review.md, A1): the K2b recipe (attempt11 + B0 loss: edge 4, dice 0.25, no clDice; y0 damage of random strength 0.25-1) on the attempt12 architecture, which also carries the core's output tokens between steps. One change vs K2b: the architecture.",
   "run": "attempt12",
   "arch": "attempt12",
   "h0_scheme": "oof",

@@ -1,6 +1,6 @@
 """K7 point head: refine a budget of the most uncertain pixels inside step() (PointRend-style).
 
-docs/experiments/loop_improvement_plan.md. After the dense head's update, each step picks the pixels it is least
+docs/experiments/DatedDevelopmentPlans/loop_improvement_plan.md. After the dense head's update, each step picks the pixels it is least
 sure about in its own answer (smallest |logit|) and gives each one a richer, per-point read than the dense head
 gets: the core's full output token, the frozen encoder features, the image CNN's edges, a raw RGB window, and the
 memory z. A small MLP turns that into a logit correction at those pixels only.

@@ -1,4 +1,4 @@
-"""--ema-decay (T1, docs/experiments/loop_architecture_review.md): EMA weights for tracking only."""
+"""--ema-decay (T1, docs/experiments/DatedDevelopmentPlans/loop_architecture_review.md): EMA weights for tracking only."""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

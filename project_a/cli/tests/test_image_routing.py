@@ -1,4 +1,4 @@
-"""image.to_tokens / image.to_head (docs/experiments/image_cnn_focus.md): where the image CNN's E goes."""
+"""image.to_tokens / image.to_head (docs/experiments/DatedDevelopmentPlans/image_cnn_focus.md): where the image CNN's E goes."""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

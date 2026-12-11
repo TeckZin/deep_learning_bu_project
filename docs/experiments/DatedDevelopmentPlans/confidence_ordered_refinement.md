@@ -1,5 +1,8 @@
 # Confidence-ordered refinement: commit what the loop is sure of (attempt13, 2026-12-06)
 
+> **Historical: dated plan.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../../README.md) and [architecture_timeline.md](../architecture_timeline.md).
+
+
 ## Motivation
 
 Masked diffusion language models (LLaDA, MDLM) and MaskGIT decode in a few parallel steps: each step predicts every

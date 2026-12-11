@@ -52,7 +52,7 @@ class ImageCNN(nn.Module):
     """Normalized image [B, 3, H, W] (+ loop state) -> edge features E [B, hidden, H, W].
 
     A few 3x3 convs at full resolution and no downsampling, so E keeps pixel-exact road boundaries.
-    cfg.cond (docs/experiments/image_cnn_focus.md) decides what the CNN sees of the loop state
+    cfg.cond (docs/experiments/DatedDevelopmentPlans/image_cnn_focus.md) decides what the CNN sees of the loop state
     s = [p_t, 4p_t(1-p_t), up(z_t)]:
         none:   image only (E identical at every step)
         concat: s is part of the input
@@ -109,7 +109,7 @@ class ImageUNet(nn.Module):
     full resolution, then a 1x1 conv + GELU to `hidden` channels (the same E width as the flat CNN, so the
     tokenizer, head and point head are unchanged). Any H, W: the upsampling follows each skip's size.
 
-    cfg.cond="spade" (U-Net + loop state, docs/experiments/presentation_plan.md §8): the step's state
+    cfg.cond="spade" (U-Net + loop state, docs/experiments/DatedDevelopmentPlans/presentation_plan.md §8): the step's state
     s = [p_t, 4p_t(1-p_t), up(z_t)] goes through one conv (cond_hidden channels), is average-pooled to each decoder
     level, and sets per-pixel gamma/beta there: h = h * (1 + gamma) + beta on the bottleneck and after every
     up-block (after GroupNorm + GELU). The gamma/beta convs are zero-initialized, so it starts as cond=none.

@@ -1,4 +1,4 @@
-"""memory.carry_tokens / attempt12 (docs/experiments/loop_architecture_review.md, A1): the core's output tokens are
+"""memory.carry_tokens / attempt12 (docs/experiments/DatedDevelopmentPlans/loop_architecture_review.md, A1): the core's output tokens are
 carried between steps as part of the state, state = (z, h)."""
 import sys
 from pathlib import Path

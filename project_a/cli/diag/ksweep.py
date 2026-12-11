@@ -1,4 +1,4 @@
-"""Handout "Required comparisons" 1, 2 and 5 for one checkpoint (docs/experiments/presentation_plan.md §9).
+"""Handout "Required comparisons" 1, 2 and 5 for one checkpoint (docs/experiments/DatedDevelopmentPlans/presentation_plan.md §9).
 
 For every K = 0..8 on the ordinary fold-<k> tiles and the stress copy:
   quality / IoU / clDice / BIoU, pooled overall, per domain (urban/rural) and per stress family

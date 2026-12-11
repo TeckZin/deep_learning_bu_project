@@ -197,7 +197,7 @@ def aux_weight(args, epoch):
 
 
 def make_ema(model):
-    """--ema-decay (T1, docs/experiments/loop_architecture_review.md): a frozen copy of the model whose weights
+    """--ema-decay (T1, docs/experiments/DatedDevelopmentPlans/loop_architecture_review.md): a frozen copy of the model whose weights
     follow an exponential moving average. Tracking only: it never feeds the loss, the gradients or the optimizer."""
     ema = copy.deepcopy(model).eval()
     ema.requires_grad_(False)
@@ -228,7 +228,7 @@ def save_weights(model, path, metadata):
     return path
 
 
-# Module groups for the gradient-conflict diagnostic (docs/experiments/attempt11_design.md, loss routing):
+# Module groups for the gradient-conflict diagnostic (docs/historical/attempt11_design.md, loss routing):
 # parameter-name prefixes, matched on "." boundaries; any other parameter is "shared".
 GRAD_GROUPS = {"topology": ("core", "head.norm", "head.proj", "head.ctx"),
                "pixel": ("image", "head.stack", "head.dy_out")}

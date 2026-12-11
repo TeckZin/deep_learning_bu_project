@@ -1,4 +1,4 @@
-# Same images, 8 runs: Same images, 8 runs: attempt7 to C (SPADE + T2 + imglr3, EMA)
+# Same images, 8 runs: attempt7 to C (SPADE + T2 + imglr3, EMA)
 
 Made by `project_a/cli/diag/compare_runs.py` from each run's `examples/scores.csv` (per-image quality at K=0/1/2/4, 839 fold-0 images). Statistics use the 527 images with at least 1% road. Per-image means, so they differ from the pixel-pooled fold metric.
 

@@ -1,10 +1,13 @@
 # attempt11: design
 
-Status: set up 2026-11-25; trained 2026-11-25 to 12-02. **Submitted model: K2b** (2026-12-02), see
-["Current recipe: B0 and K2b"](#current-recipe-b0-and-k2b) below. Results: [`attempt11_results.md`](attempt11_results.md).
-Builds on attempt10 ([`attempt10_design.md`](attempt10_design.md), fold 0 K=4 **59.86**).
+> **Historical note.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../README.md) and [architecture_timeline.md](../experiments/architecture_timeline.md).
 
-![attempt11 architecture](attempt11_architecture.svg)
+
+Status: set up 2026-11-25; trained 2026-11-25 to 12-02. **Submitted model: K2b** (2026-12-02), see
+["Current recipe: B0 and K2b"](#current-recipe-b0-and-k2b) below. Results: [`attempt11_results.md`](../experiments/attempt11_results.md).
+Builds on attempt10 ([`attempt10_design.md`](../experiments/attempt10_design.md), fold 0 K=4 **59.86**).
+
+![attempt11 architecture](../experiments/slide_kit/attempt11_architecture.svg)
 
 Module diagram of preset `attempt11` (parameter counts from the code). B0 and K2b only change the loss and the
 training damage, so the diagram is the same for both.
@@ -40,7 +43,7 @@ so both stay.
 ## 2. Head: seam-free coarse map
 
 **Why.** Predicted roads have breaks and tiny holes on the 16-px patch grid
-([`attempt10_patch_seams.md`](attempt10_patch_seams.md)). The head turns each token into its own 16x16 block of logits, so neighbouring
+([`attempt10_patch_seams.md`](../experiments/attempt10_patch_seams.md)). The head turns each token into its own 16x16 block of logits, so neighbouring
 blocks step where they meet. On all 839 fold-0 images at K=4: the logit jump across block edges is 2.3x the
 jump inside blocks, and there are ~172k tiny holes, 73% on block edges (23% if random; H0 alone: 41 holes).
 Blurring the coarse map at inference (no retraining, [`seams.py`](../../project_a/cli/seams.py)) removes them and lifts Boundary IoU from
@@ -61,7 +64,7 @@ attempt10's 10.6; IoU and clDice at least as good.
 - The seams are gone: the edge jump fell from 2.31 to 0.82 (C) and 0.70 (D).
 - The holes are not gone: 124k (C) and 192k (D), against 172k for attempt10. They moved to fixed spots inside
   each block, for C at (9,10) and (10,9).
-- They come from the soft clDice loss, which rewards 1-px holes ([`attempt10_patch_seams.md`](attempt10_patch_seams.md), top note).
+- They come from the soft clDice loss, which rewards 1-px holes ([`attempt10_patch_seams.md`](../experiments/attempt10_patch_seams.md), top note).
   The BCE-only run with head C has 1.2k.
 - So the "Why" above had the wrong cause. The BIoU gain (12.7 vs 10.6) comes with fewer holes and the off-grid
   damage, so it is confounded. Quality is within seed noise of attempt10 with 4 layers (60.06 / 59.85 vs 59.91).
@@ -103,7 +106,7 @@ layer count. Evaluate with [`seams.py`](../../project_a/cli/seams.py) (seams), `
 The three changes above, trained with attempt11's original loss (edge-weighted BCE + Dice + 0.2 soft clDice),
 gave 60.06 / 59.85 at K=4 (2 seeds), but that model has two problems:
 - **Pinholes.** Soft clDice teaches 1-px holes inside roads that raise the clDice metric (about 124k holes on
-  fold 0, vs 41 for H0; [`cldice_pinholes.md`](cldice_pinholes.md)). The TA advised against a strong clDice term.
+  fold 0, vs 41 for H0; [`cldice_pinholes.md`](../experiments/cldice_pinholes.md)). The TA advised against a strong clDice term.
 - **An idle loop.** Step 1 does all the work; K1 -> K4 adds under +0.3.
 
 B0 fixes the loss. K2b changes what the refiner is trained to repair. All numbers below are fold 0, 40 epochs,
@@ -137,7 +140,7 @@ Cold Diffusion, CascadePSP's perturbed masks).
 Command (from `project_a/cli`):
 `qsub jobs/train.sh attempt11 0 --seed 1 --dice-weight 0.25 --cldice-weight 0 --damage-strength 0.25,1 --run fdzeolla-attempt11-b0-k2str-s1`
 
-**Result.** The only clear win among the one-change runs on B0 ([`attempt11_results.md`](attempt11_results.md)): score 59.74 (+0.27
+**Result.** The only clear win among the one-change runs on B0 ([`attempt11_results.md`](../experiments/attempt11_results.md)): score 59.74 (+0.27
 over B0), K=4 59.99, K1 unchanged, K1 -> K4 +0.52. Both seeds beat both B0 seeds. Seed 1 (score 59.77) is
 the submitted bundle (`submissions/attempt11_k2b_fold0`). Fold 0, seed 1:
 
@@ -150,7 +153,7 @@ the submitted bundle (`submissions/attempt11_k2b_fold0`). Fold 0, seed 1:
 
 Compared with attempt10 (K=4 59.86): about the same quality, but made differently. IoU +1.7 and BIoU +5.7,
 clDice -6.0 (attempt10's clDice was inflated by pinholes). Weak spots, from the examples
-([`attempt11_k2b_cap2_b0_compare/`](attempt11_k2b_cap2_b0_compare/README.md)): K2b removes road more readily than B0, which helps on near-empty images and
+([`attempt11_k2b_cap2_b0_compare/`](../experiments/attempt11_k2b_cap2_b0_compare/README.md)): K2b removes road more readily than B0, which helps on near-empty images and
 hurts on thin real roads. Later steps still add little (+0.5).
 
 ## Ablation: loss routing REVISIT LATER

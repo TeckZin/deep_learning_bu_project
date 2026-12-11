@@ -16,3 +16,9 @@ The frozen ViT + H0 already explain most of the loss, so a random E is ignored a
 
 T2-e80 (ViT-S, flat CNN) + `--image-aux-weight 0.2 --image-aux-fade 40`, seed 0. Compare final EMA K4 with
 T2 61.29 and imglr3 61.65 (2-seed means). One seed: suggestive only.
+
+## Result (2026-12-08): lost, dropped
+
+- s0 final EMA K4 **60.54**, vs T2 61.31 and imglr3 61.54 at K4 on the same seed. Below both, beyond the seed spread.
+- s1 (`…-imgaux-e80-s1`) was killed early, and the planned ViT-L + aux run was dropped. The code stays in `train.py`, off by default.
+- Not used in C or in any leaderboard entry. Source: `runs/fdzeolla-attempt11-k2b-t2-imgaux-e80/fold0/history.csv` on the SCC (the local mirror stops at epoch 39).

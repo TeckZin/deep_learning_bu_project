@@ -1,4 +1,4 @@
-# Example panels: attempt11-k2b-t2-imglr3-e80 (presented model), EMA, fold 0
+# Example panels: attempt11-k2b-t2-imglr3-e80 (reference model; presented model is C), EMA, fold 0
 
 Made by `project_a/cli/examples.py --share` (839 validation images scored; the full-size PNGs and scores.csv stay with the run on SCC). Quality = 0.5 IoU + 0.3 clDice + 0.2 Boundary IoU, per image, in percent.
 

@@ -1,4 +1,4 @@
-"""memory.commit / attempt13 (docs/experiments/confidence_ordered_refinement.md, C1 + C2): pixels with |y_t| > tau
+"""memory.commit / attempt13 (docs/experiments/DatedDevelopmentPlans/confidence_ordered_refinement.md, C1 + C2): pixels with |y_t| > tau
 are committed after each step and never change again; the commit map c is an extra input of tok_y and the head."""
 import sys
 from pathlib import Path

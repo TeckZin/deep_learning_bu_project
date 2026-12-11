@@ -1,5 +1,5 @@
 {
-  "comment": "attempt8 (docs/experiments/attempt8_todo.md): attempt7 with a lower clDice weight to win back edges, validating every 5 epochs. Per-fold changes go in fold_overrides, e.g. {\"2\": {\"lr\": 1e-4}}.",
+  "comment": "attempt8 (docs/historical/attempt8_todo.md): attempt7 with a lower clDice weight to win back edges, validating every 5 epochs. Per-fold changes go in fold_overrides, e.g. {\"2\": {\"lr\": 1e-4}}.",
   "run": "attempt8",
   "arch": "attempt7",
   "h0_scheme": "oof",

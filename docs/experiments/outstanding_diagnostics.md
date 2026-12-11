@@ -1,5 +1,7 @@
 # Outstanding diagnostics and examples (2026-12-07, evening)
 
+> **Final log (2026-12-10).** Every job below has finished or was dropped; nothing is outstanding. Presented model: **C, the LITL Refiner** (decided 12-09, §I/§J), not the T2/imglr3 choice described in the intro. Leaderboard entries 12-09: C s0, ViT-L s0, ViT-L + imglr3 s1. Final numbers: [k_tables.md](k_tables.md). This file is kept as the job log.
+
 **Decision: we present and submit EMA weights** (`refiner_ema.safetensors` = EMA, decay 0.999, at the final epoch; no checkpoint selection on fold 0).
 Why: on every ViT-S run the final EMA is within ±0.06 of the best raw epoch on the fold-0 leaderboard score (T2 61.04/60.95 vs 60.98/60.90, imglr3 61.23 vs 61.28), with the same K4−K1. Raw weights can dip at the last epoch (unetmid s0: 59.98 raw vs 60.63 EMA). ViT-L s0: EMA 62.18 vs raw 62.15.
 Slide wording: "Nominated weights: EMA (0.999) at the final epoch, no validation-based checkpoint selection; recipe choices were made on fold 0."
@@ -7,7 +9,7 @@ Slide wording: "Nominated weights: EMA (0.999) at the final epoch, no validation
 The handout asks for the **same checkpoint** in the K-sweep, interventions, examples and the leaderboard. So every diagnostic below runs on `refiner_ema`.
 The diagnostics that exist today (T2 ksweep/seams/flips/examples) used `refiner_best` (raw) and are superseded.
 
-Presented model: a ViT-S run, **T2-e80** or **T2 + imglr3** (decide when imglr3 s1 lands, Dec 8 morning).
+Presented model (as planned on 12-07): a ViT-S run, T2-e80 or T2 + imglr3. Final: C (see note above).
 GPU-hours are measured where we have a past job (qacct), otherwise estimated; one GPU per job.
 
 ## A. Prerequisites (code, no GPU)

@@ -100,7 +100,7 @@ Notes:
 3. Re-measure on all 839 fold-0 images on the SCC. The 13-tile numbers above are a small sample.
 4. Check whether the row-6 bump goes away with the fix or has a separate cause.
 
-Measurement script (not yet in the repo): error vs. distance to the 16-px block edge, the logit jump
+Measurement script (`project_a/cli/seams.py`, job `jobs/seams.sh`): error vs. distance to the 16-px block edge, the logit jump
 across vs inside blocks, and small enclosed holes, computed from `infer.py --save-prob` outputs.
 
 ## All 839 fold-0 images, and fix A (blur at inference)

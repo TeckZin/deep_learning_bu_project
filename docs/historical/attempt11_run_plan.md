@@ -1,5 +1,8 @@
 # attempt11: run plan
 
+> **Historical note.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../README.md) and [architecture_timeline.md](../experiments/architecture_timeline.md).
+
+
 All runs on fold 0, 40 epochs, attempt11 recipe (`attempt11_design.md`). Every run changes one thing against
 the same baseline, so each result is attributable; winners are combined at the end. A difference smaller
 than the gap between two seeds of the same setup (round 1) is noise.

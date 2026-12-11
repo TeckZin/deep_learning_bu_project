@@ -1,4 +1,4 @@
-"""image.cond (docs/experiments/image_cnn_focus.md): the image CNN sees the loop state (y_t, z_t)."""
+"""image.cond (docs/experiments/DatedDevelopmentPlans/image_cnn_focus.md): the image CNN sees the loop state (y_t, z_t)."""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

@@ -1,5 +1,5 @@
 {
-  "comment": "attempt11 with detach_y false (docs/experiments/recursion_gaps.md, item 4): gradients flow back through the fed-back mask y_t between steps, so later steps' losses also train earlier steps through y, not only through z. Everything else identical to attempt11.json; K2b flags (clDice 0, dice 0.25, damage strength 0.25-1) are passed on the command line.",
+  "comment": "attempt11 with detach_y false (docs/experiments/DatedDevelopmentPlans/recursion_gaps.md, item 4): gradients flow back through the fed-back mask y_t between steps, so later steps' losses also train earlier steps through y, not only through z. Everything else identical to attempt11.json; K2b flags (clDice 0, dice 0.25, damage strength 0.25-1) are passed on the command line.",
   "run": "attempt11-nodetach",
   "arch": "attempt11",
   "h0_scheme": "oof",

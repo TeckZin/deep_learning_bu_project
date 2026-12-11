@@ -10,7 +10,7 @@ implementations can be tried in parallel. Code layout inside the repo: [CodeStru
 $TEAM/
 ├── README.md                              short version of this page
 ├── code/<login>/deep_learning_bu_project  your OWN clone, your own branch
-├── envs/samc/midway                       shared venv used by everyone for now (envs/dl_env planned)
+├── envs/samc/midway                       shared venv used by everyone
 ├── cache/torch                            TORCH_HOME: DINOv2 weights, downloaded once
 ├── data/                                  derived data only: fold manifests, stress copies
 ├── runs/                                  ALL training output, shared
@@ -49,7 +49,7 @@ Everything the scripts write under `weights/` and `logs/` lands in `runs/`, visi
 ## Permissions
 
 Access is per person (POSIX ACLs), not through the `ec523kb` group (that is the whole class).
-Members: `fdzeolla`, `samc`, `tant1` (+ Zin's login, to be added); TAs (`ec523kbta`) can read.
+Members: `fdzeolla`, `samc`, `tant1`; TAs (`ec523kbta`) can read.
 
 Only a file's owner can change its ACL, so **each member runs this once** over what they own. The
 second line sets the *default* ACL, so anything created later by anyone is open to every member:
@@ -69,7 +69,7 @@ mkdir -p $TEAM/code/$USER && cd $TEAM/code/$USER
 git clone https://github.com/TeckZin/deep_learning_bu_project.git && cd deep_learning_bu_project
 ln -s $TEAM/runs project_a/cli/weights && ln -s $TEAM/runs/logs project_a/cli/logs
 module load python3/3.12.4 && source $TEAM/envs/samc/midway/bin/activate
-cd project_a/cli && python -m unittest discover -s tests          # 35 tests
+cd project_a/cli && python -m unittest discover -s tests
 ```
 Once for the team (done 2026-11-18: DINOv2 is in `cache/torch`), from your clone's `project_a/cli`:
 ```bash
@@ -82,21 +82,16 @@ Batch jobs set `ROADSEG_DATA`, `TORCH_HOME` and the env themselves (`jobs/common
 `TEAM_ROOT`, `ROADSEG_ENV`, `TORCH_HOME`). `jobs/common.sh` accepts a conda env (`conda activate`) or a venv
 (`module load python3/3.12.4` + `bin/activate`).
 
-## Environment (current and planned)
+## Environment
 
-- **Now:** `envs/samc/midway`, a venv (`python3 -m venv` from the `python3/3.12.4` module) with the packages
+- `envs/samc/midway`, a venv (`python3 -m venv` from the `python3/3.12.4` module) with the packages
   of `project_a/cli/requirements.txt`. It is owned by samc: install or upgrade packages only after asking.
-- **Planned:** a team-owned `envs/dl_env` built the same way, then make it the default in `jobs/common.sh`:
-  ```bash
-  module load python3/3.12.4
-  python3 -m venv $TEAM/envs/dl_env && source $TEAM/envs/dl_env/bin/activate
-  pip install -r project_a/cli/requirements.txt
-  ``` Training: README section 9 or `bash jobs/cv.sh <experiment> 0`.
+- Training: [GettingStarted.md](GettingStarted.md) section 9 or `bash jobs/cv.sh <experiment> 0`.
 
 ## Submitting training runs
 
-From `project_a/cli` in your clone. Recipes and their flags: [`experiments/attempt11_design.md`](experiments/attempt11_design.md)
-("Current recipe: B0 and K2b").
+From `project_a/cli` in your clone. Recipes and their flags: [`experiments/attempt11_design.md`](historical/attempt11_design.md)
+("Current recipe: B0 and K2b"); the final model C's full command is in the [root README](../README.md#reproduce-c).
 
 ```bash
 # Several seeds of one recipe. NAME = a short label for what YOU are testing (e.g. lr1e4, nodice),
@@ -126,7 +121,7 @@ What each part means:
 | `--damage-strength 0.25,1` | How strongly the refiner's input y0 is damaged in training: each damaged tile becomes `y + s*(damaged - y)` with `s ~ U(0.25, 1)`, so the refiner sees inputs of many qualities. Default `1,1` = always full damage. |
 | `--run $USER-attempt11-$NAME-s$s` | Output folder `weights/<run>/fold0/`. Must be unique per seed and per person: if it already has a checkpoint, the job **resumes** it instead of starting fresh. |
 
-These three flags are the current best recipe ("K2b", 59.74 on fold 0). To test your own idea, keep them and add or
+These three flags are the K2b recipe that every later run builds on (C adds 80 epochs, EMA, T2, U-Net SPADE and image lr ×3: see the [root README](../README.md#reproduce-c)). To test your own idea, keep them and add or
 change one flag; `python train.py --help` lists them all, and `--set key=value` changes an architecture setting
 (e.g. `--set core.layers=6`).
 
@@ -143,5 +138,5 @@ validation epochs the validation loss and quality / IoU / clDice / BIoU per K, p
 python curves.py --history weights/$USER-attempt11-myexp-s1/fold0/history.csv \
     --out ../../docs/experiments/myexp_s1_curves --title "myexp seed 1, fold 0"
 ```
-`curves.py` writes SVG charts and a README.md for one run. There is no seed-comparison script yet: compare seeds
-from the last rows of each `history.csv`, or from their `curves.py` galleries side by side.
+`curves.py` writes SVG charts and a README.md for one run. To compare runs and seeds use `diag/runs_table.py`
+(one row per run), `diag/k_tables.py` (seed means by K, as in [k_tables.md](experiments/k_tables.md)) or `diag/compare_runs.py`.

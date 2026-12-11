@@ -1,8 +1,11 @@
 # Modular refactor (Project A refiner)
 
+> **Historical note.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../README.md) and [architecture_timeline.md](../experiments/architecture_timeline.md).
+
+
 Status: implemented on branch `refactor/modules` (2026-11-17), off `main` at the `attempt7` tag.
-Diagrams, entry points and file map: [CodeStructure.md](CodeStructure.md).
-Companion to [ModulesAndDesignDecisions.md](ModulesAndDesignDecisions.md), which lists the stages
+Diagrams, entry points and file map: [CodeStructure.md](../CodeStructure.md).
+Companion to [ModulesAndDesignDecisions.md](../ModulesAndDesignDecisions.md), which lists the stages
 mapped to modules here. Paths are relative to `project_a/cli/`.
 
 ## Goal
@@ -22,7 +25,7 @@ coexist as named presets, and ablations are a config change, not a code edit.
 - **Image only inside the loop** (TA, 2026-11-18): a CNN inside `step()` may receive the image and
   features (so doc item 12a, feeding the image to the head's CNN, is allowed); using the image on the
   final prediction after the loop is not. The current head still sees only core outputs and y_t.
-  Details: [ChangingTheArchitecture.md](ChangingTheArchitecture.md#where-the-image-may-go-ta-ruling).
+  Details: [ChangingTheArchitecture.md](../ChangingTheArchitecture.md#where-the-image-may-go-ta-ruling).
 - **CV (team decision):** Train + Val pooled into 5 folds stratified by urban / rural; a run trains
   on 4 and validates on 1. Default is one run (fold 0); 5 runs, with per-fold hyperparameters, on demand.
 - **H0 vs refiner data (team decision):** out-of-fold y0 by default, disjoint halves as an option.

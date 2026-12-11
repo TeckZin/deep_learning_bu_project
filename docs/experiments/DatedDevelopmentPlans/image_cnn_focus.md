@@ -1,5 +1,8 @@
 # Image CNN focus: letting each step look somewhere different
 
+> **Historical: dated plan.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../../README.md) and [architecture_timeline.md](../architecture_timeline.md).
+
+
 Status: options 1 and 2 **done 2026-12-04: neither beats K2b** (both about -0.3 score, smaller K4 - K1; see "Runs").
 Option 4 to revisit; option 3 parked.
 Part of the loop track (`loop_improvement_plan.md`); baseline K2b (score 59.74, K4 - K1 +0.52).

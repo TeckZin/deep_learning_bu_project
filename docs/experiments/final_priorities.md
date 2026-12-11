@@ -1,4 +1,6 @@
-# Final priorities (2026-12-07, updated evening)
+# Final priorities (2026-12-07; decisions updated 2026-12-10)
+
+> **Final decisions (12-09):** presented model = **C, the LITL Refiner** (U-Net SPADE + T2 + imglr3, ViT-S, EMA 61.25, K4−K1 +1.06). Leaderboard entries (blind, no TTA): C s0, ViT-L s0, ViT-L + imglr3 s1. All runs and diagnostics below finished; §3 and §5 are the 12-07 plan, kept as a record.
 
 **Deadlines:** runs by Dec 8 midnight · submission + slides + 3 leaderboard entries by Dec 9 midnight · paper Dec 10 midnight.
 **Leaderboard (TA ruling 12-07):** up to 3 new entries, all in before Dec 9 midnight; staff run **one blind round** Wednesday night and post scores Dec 10.
@@ -8,12 +10,12 @@ Job IDs and the diagnostics schedule: [outstanding_diagnostics.md](outstanding_d
 
 ## 0. Decisions so far
 
-- **Presented model: ViT-S**, T2-e80 or imglr3 (chosen once imglr3 s1 lands, ~05:30 Dec 8). The TA cares most about the K1→K4 gain:
-  EMA s0 K4−K1 is ViT-L +0.45, T2 +0.72 (both seeds), imglr3 +0.94.
-- **ViT-L = leaderboard only** (best fold-0 score, small loop gain).
+- **Presented model: C = LITL Refiner** (decided 12-09; ViT-S). It ties imglr3 (61.25), keeps a large loop gain, and its image CNN is in the loop (SPADE state frozen at step 1: −2.20 / −1.58 at K4). The TA cares most about the K1→K4 gain:
+  2-seed EMA K4−K1 is ViT-L +0.48, T2 +0.72, C +1.06, imglr3 +1.09.
+- **ViT-L = leaderboard only** (best fold-0 score, small loop gain): ViT-L s0 and ViT-L + imglr3 s1 were entered.
 - Talk order (TA): architecture + motivations → qualitative proof (random per-tile examples) → metrics → ablations only if supportive → other attempts / next steps.
 - Ablations: E1 B0→K2b damaged feedback, E2 K2b image-CNN removal (both from earlier runs; B0 bundles clDice 0.2→0 with dice 1.0→0.25: disclose).
-- Undecided: TTA (leaderboard only).
+- TTA: not used in any entry.
 
 ## 1. Questions the storyline will raise
 
@@ -27,6 +29,8 @@ Job IDs and the diagnostics schedule: [outstanding_diagnostics.md](outstanding_d
 | Q6 | Same compute without weight sharing (untied stack)? | 4 untied copies = 12.6M core > 5M cap: disclose as infeasible |
 | Q7 | What does it score on test? | Not known before the slides (blind round, scores Dec 10): paper only |
 
+Node status below is as of 12-07; final values are in the run tree above.
+
 ## 2. Run tree (each edge = one change; read as an ablation of that factor)
 
 ```
@@ -34,15 +38,18 @@ K2b (40 ep, 4 steps)               59.73
 └─ K2b-e80  +40 ep, EMA            60.58  +0.85
    ├─ T2-e80  6 steps + weights    60.94  +0.36
    │  ├─ one-step  control         K1 59.30
-   │  ├─ imglr3                    61.60*
-   │  └─ ViT-L                     62.41
-   │     └─ ViT-L + imglr3         running
+   │  ├─ imglr3                    61.25  (EMA)
+   │  └─ ViT-L                     62.16  (EMA)
+   │     └─ ViT-L + imglr3         62.17  (EMA, no stack)
    ├─ unetmid  mid U-Net trunk     60.96  +0.38
-   │  └─ U-Net SPADE               61.34*
+   │  └─ U-Net SPADE               61.20  (EMA)
+   │     ├─ A: + imglr3            60.75  (EMA)
+   │     ├─ B: + T2                61.16  (EMA)
+   │     └─ C: + T2 + imglr3       61.25  (EMA)  ← presented
    └─ P1 = T2 + unetmid            60.42  no stack
 ```
 
-\* = not final (s0 only, before ep80). Scores are 2-seed means unless the table says otherwise.
+Scores are 2-seed means (P1 and one-step: 1 seed). Final numbers: [k_tables.md](k_tables.md).
 
 | Node | Change | Status |
 |---|---|---|

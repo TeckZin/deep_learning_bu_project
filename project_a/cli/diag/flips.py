@@ -1,4 +1,4 @@
-"""Per-step flip diagnostic (track K, docs/experiments/loop_improvement_plan.md, step 1).
+"""Per-step flip diagnostic (track K, docs/experiments/DatedDevelopmentPlans/loop_improvement_plan.md, step 1).
 
 Is the loop IDLE (steps 2-4 change almost nothing) or REGRESSING (they fix some pixels and break others)?
 For each transition K_a -> K_b in (0-1, 1-2, 2-3, 3-4, 4-6), pooled over the fold, split by domain:

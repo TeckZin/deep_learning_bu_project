@@ -1,5 +1,5 @@
 {
-  "comment": "attempt13 with detach_y false (docs/experiments/confidence_ordered_refinement.md, run B: C1 + C2 + no-detach): y passes through committed pixels unchanged, so later steps' losses on a committed pixel reach the step that committed it. Everything else identical to attempt13.json; set tau with --set memory.commit_tau=T.",
+  "comment": "attempt13 with detach_y false (docs/experiments/DatedDevelopmentPlans/confidence_ordered_refinement.md, run B: C1 + C2 + no-detach): y passes through committed pixels unchanged, so later steps' losses on a committed pixel reach the step that committed it. Everything else identical to attempt13.json; set tau with --set memory.commit_tau=T.",
   "run": "attempt13-nodetach",
   "arch": "attempt13",
   "h0_scheme": "oof",

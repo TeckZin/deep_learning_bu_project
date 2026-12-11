@@ -5,7 +5,7 @@ Status: plan, 2026-11-25, not implemented. For the ablation itself see `attempt1
 Status: 2026-12-03, Revisit as a later step, this was formulated before the pinhole problem was discovered. This was motivated by the outperformance of clDice 
 
 ## Context
-The attempt11 loss-routing ablation (`docs/experiments/attempt11_design.md`, "Ablation: loss routing")
+The attempt11 loss-routing ablation (`docs/historical/attempt11_design.md`, "Ablation: loss routing")
 needs four things:
 - plain BCE on every weight
 - soft clDice that updates only the topology group (core + coarse map)
@@ -102,7 +102,7 @@ Add a registry `TERMS = {"bce", "dice", "cldice", "soft_iou", "soft_biou"}`. Eac
   - `bce.json`
   - `lossmix.json`: the same terms as `route`, with no `updates`
   - `route.json`
-- **Docs**: in `docs/experiments/attempt11_design.md`, update the Implementation paragraph to the config
+- **Docs**: in `docs/historical/attempt11_design.md`, update the Implementation paragraph to the config
   format, change the soft BIoU wording to the metric-matching definition, and change the run commands to
   `--loss lossmix|route|bce`.
 
@@ -115,7 +115,7 @@ Add a registry `TERMS = {"bce", "dice", "cldice", "soft_iou", "soft_biou"}`. Eac
 - `project_a/cli/evaluation.py`: `loss_fn` argument
 - `project_a/cli/experiments/losses/*.json` (new): 4 presets
 - `project_a/cli/tests/test_losses.py` (new)
-- `docs/experiments/attempt11_design.md`
+- `docs/historical/attempt11_design.md`
 
 ## Verification
 Run with `project_a/cli/.venv/bin/python -m pytest tests/`. New tests in `tests/test_losses.py`:

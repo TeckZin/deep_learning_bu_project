@@ -1,5 +1,5 @@
 {
-  "comment": "attempt11 (docs/experiments/attempt11_design.md): attempt10's recipe on the attempt11 architecture (4 core layers, seam-free head), with y0 damage that is not aligned to the 16-px patch grid. Validation every 10 epochs; on fold 0 also the stress set, for the leaderboard-style score.",
+  "comment": "attempt11 (docs/historical/attempt11_design.md): attempt10's recipe on the attempt11 architecture (4 core layers, seam-free head), with y0 damage that is not aligned to the 16-px patch grid. Validation every 10 epochs; on fold 0 also the stress set, for the leaderboard-style score.",
   "run": "attempt11",
   "arch": "attempt11",
   "h0_scheme": "oof",

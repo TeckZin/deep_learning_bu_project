@@ -1,6 +1,6 @@
 """C0: inference-only commitment ("freeze confident pixels") on a trained refiner, no training.
 
-Idea (docs/experiments/confidence_ordered_refinement.md): like masked diffusion LMs, pixels the loop is confident
+Idea (docs/experiments/DatedDevelopmentPlans/confidence_ordered_refinement.md): like masked diffusion LMs, pixels the loop is confident
 about are committed and never change again; later steps only change the rest.
 
 Variants, each unrolled to K=8 from the same y0 and features:
