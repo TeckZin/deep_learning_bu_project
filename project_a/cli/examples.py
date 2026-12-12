@@ -9,6 +9,9 @@ draws panels for the images in each category:
   no_gain    smallest gain K=0 -> K=4 (gets worse over K)
   late       largest gain K=1 -> K=4 (steps 2-4 matter)
   uses_z     most K=4 pixels flip when z is reset before every step
+  random     a seeded random sample (--seed) of the ranked images: neither best nor worst, for an
+             honest look at typical successes and failures
+  ids        only with --ids: exactly the given images, in the given order (same tiles across models)
 
 Per-image quality is noisy when an image has almost no road (an empty truth and an empty prediction
 score 1.0), so the rankings skip images with less than --min-road road pixels.
@@ -25,8 +28,19 @@ gray = no-data (ignored by the metrics).
         --h0 weights/h0/dinov2_vits14_oof/fold0/h0_all.safetensors --val-fold 0 --out examples/attempt10_f0
     python examples.py ... --max-images 20          # quick check
     python examples.py ... --from-csv examples/attempt10_f0/scores.csv   # redraw without rescoring
+    python examples.py ... --ids urban/1234,rural/5678 --tiles --crop 256,256,384,384
+        # the same images for several models (run once per model): only these are scored and drawn
 
-Outputs in --out: scores.csv (one row per image), <category>/<rank>_<id>.png, chosen.json.
+Tiles (--tiles): besides the panel, one uncaptioned PNG per tile in <category>/tiles/<rank>_<id>/, for slides:
+  image.png, truth.png, k{0,1,2,4}.png (error colors), mask_k{0,1,2,4}.png (plain: white road, black
+  background, gray no-data), prob_k{0,1,2,4}.png (viridis), reset.png (K=4 z reset), zdiff.png,
+  and with --crop also image_box.png (the full image with the crop outlined).
+Tiles keep the native resolution (LoveDA 1024 x 1024); crops smaller than 512 px are enlarged by a whole
+factor with nearest-neighbour so pixels stay sharp. --crop x,y,w,h (image pixels, origin top-left) zooms
+both the panel and the tiles; the scores in captions and scores.csv are always for the whole image.
+
+Outputs in --out: scores.csv (one row per image), <category>/<rank>_<id>.png, chosen.json
+(with --ids: scores.csv covers only those images).
 
 Sharing (--share DIR): a small copy for the repo, which GitHub shows as a gallery. DIR gets README.md
 (summary, one section per category with a score table and the panels inline) and
@@ -38,6 +52,8 @@ Sharing (--share DIR): a small copy for the repo, which GitHub shows as a galler
 import argparse
 import csv
 import json
+import math
+import random
 from pathlib import Path
 
 import numpy as np
@@ -56,7 +72,7 @@ from submission.image import ImagePackedBase
 from submission.model import build_refiner
 
 KS = (0, 1, 2, 4)
-CATEGORIES = ("worst", "best", "improves", "no_gain", "late", "uses_z")
+CATEGORIES = ("worst", "best", "improves", "no_gain", "late", "uses_z", "random")
 DESCRIPTIONS = {
     "worst": "Lowest quality at K=4.",
     "best": "Highest quality at K=4.",
@@ -64,8 +80,11 @@ DESCRIPTIONS = {
     "no_gain": "Smallest gain from K=0 to K=4 (the refiner makes these worse).",
     "late": "Largest gain from K=1 to K=4, i.e. where steps 2-4 matter most.",
     "uses_z": "Most K=4 pixels flip when the memory z is reset before every step.",
+    "random": "A seeded random sample of the scored images (not picked by score).",
+    "ids": "Images chosen by id (the same images for every model compared).",
 }
 TILE = 384          # panel tile size in pixels
+MIN_TILE = 512      # --tiles: crops smaller than this are enlarged by a whole factor (nearest-neighbour)
 SHARE_QUALITY = 88  # JPEG quality of the shared panels: about 100 KB each, captions stay sharp
 
 
@@ -102,11 +121,12 @@ def score(outputs, labels):
     return row
 
 
-def choose(rows, n, min_road):
-    """{category: rows} from the per-image scores."""
+def choose(rows, n, min_road, seed=0):
+    """{category: rows} from the per-image scores. `random` depends only on the seed and the set of ids."""
     ranked = [r for r in rows if r["road_frac"] >= min_road]
     def top(key, reverse):
         return sorted(ranked, key=key, reverse=reverse)[:n]
+    by_id = sorted(ranked, key=lambda r: r["id"])
     return {
         "worst": top(lambda r: r["q_k4"], False),
         "best": top(lambda r: r["q_k4"], True),
@@ -114,13 +134,61 @@ def choose(rows, n, min_road):
         "no_gain": top(lambda r: r["q_k4"] - r["q_k0"], False),
         "late": top(lambda r: r["q_k4"] - r["q_k1"], True),
         "uses_z": top(lambda r: r["z_flip"], True),
+        "random": random.Random(seed).sample(by_id, min(n, len(by_id))),
     }
+
+
+def parse_ids(text):
+    """--ids: comma-separated ids, or the path of a file with one id per line (# comments allowed)."""
+    path = Path(text)
+    if path.is_file():
+        lines = (l.split("#", 1)[0].strip() for l in path.read_text().splitlines())
+        return [l for l in lines if l]
+    return [i.strip() for i in text.split(",") if i.strip()]
+
+
+def parse_crop(text):
+    """--crop x,y,w,h -> (x, y, w, h) ints."""
+    try:
+        x, y, w, h = (int(v) for v in text.split(","))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"--crop wants x,y,w,h (4 integers), got {text!r}")
+    if min(x, y) < 0 or min(w, h) <= 0:
+        raise argparse.ArgumentTypeError(f"--crop needs x, y >= 0 and w, h > 0, got {text!r}")
+    return x, y, w, h
+
+
+def crop_array(a, crop):
+    """a[..., y:y+h, x:x+w] (numpy or torch, last two dims H, W); None = no crop."""
+    if crop is None:
+        return a
+    x, y, w, h = crop
+    H, W = a.shape[-2:]
+    if x + w > W or y + h > H:
+        raise ValueError(f"crop {crop} does not fit an image of {W} x {H}")
+    return a[..., y:y + h, x:x + w]
 
 
 # ---- drawing ----
 
 def _tile(array):
-    return Image.fromarray(array).resize((TILE, TILE), Image.NEAREST)
+    """RGB array -> TILE x TILE image; a non-square array (a crop) keeps its aspect ratio on white."""
+    im = Image.fromarray(array)
+    w, h = im.size
+    if w == h:
+        return im.resize((TILE, TILE), Image.NEAREST)
+    s = TILE / max(w, h)
+    im = im.resize((max(1, round(w * s)), max(1, round(h * s))), Image.NEAREST)
+    out = Image.new("RGB", (TILE, TILE), (255, 255, 255))
+    out.paste(im, ((TILE - im.size[0]) // 2, (TILE - im.size[1]) // 2))
+    return out
+
+
+def _full(array):
+    """RGB array -> image at native size, enlarged by a whole factor if smaller than MIN_TILE."""
+    im = Image.fromarray(array)
+    f = max(1, math.ceil(MIN_TILE / max(im.size)))
+    return im if f == 1 else im.resize((im.size[0] * f, im.size[1] * f), Image.NEAREST)
 
 
 # Raw LoveDA class colors, the same as scripts/visualize_mask.py (0 no-data, 1 background, 2 building,
@@ -129,19 +197,40 @@ LOVEDA = np.array([(0x20, 0x20, 0x20), (0xbd, 0xbd, 0xbd), (0xe5, 0x39, 0x35), (
                    (0x16, 0x87, 0xd9), (0xb5, 0x7a, 0x45), (0x17, 0x6b, 0x3a), (0xa6, 0xd9, 0x6a)], np.uint8)
 
 
-def truth_tile(labels):
+def image_rgb(image):
+    """[1, 3, H, W] tensor in [0, 1] -> H x W x 3 uint8."""
+    return (255 * image[0].permute(1, 2, 0).cpu().numpy()).clip(0, 255).astype(np.uint8)
+
+
+def truth_rgb(labels):
     """All LoveDA classes (road is yellow), so errors can be read against what is really there."""
-    return _tile(LOVEDA[np.clip(labels, 0, 7)])
+    return LOVEDA[np.clip(labels, 0, 7)]
 
 
-def error_tile(logits, labels):
+def truth_tile(labels):
+    return _tile(truth_rgb(labels))
+
+
+def error_rgb(logits, labels):
     pred, truth, valid = logits.numpy() > 0, labels == 3, labels != 0
     rgb = np.zeros(labels.shape + (3,), np.uint8)
     rgb[pred & truth] = (255, 255, 255)
     rgb[pred & ~truth] = (230, 50, 50)
     rgb[~pred & truth] = (40, 120, 255)
     rgb[~valid] = 90
-    return _tile(rgb)
+    return rgb
+
+
+def error_tile(logits, labels):
+    return _tile(error_rgb(logits, labels))
+
+
+def mask_rgb(logits, labels):
+    """The plain prediction: white road, black background, gray no-data (no comparison with the truth)."""
+    rgb = np.zeros(labels.shape + (3,), np.uint8)
+    rgb[logits.numpy() > 0] = 255
+    rgb[labels == 0] = 90
+    return rgb
 
 
 # Viridis anchor colors (dark purple = 0, yellow = 1): readable at a glance and in grayscale.
@@ -156,11 +245,15 @@ def colormap(values):
     return ((1 - t) * VIRIDIS[i] + t * VIRIDIS[i + 1]).astype(np.uint8)
 
 
-def prob_tile(logits, labels):
+def prob_rgb(logits, labels):
     """Road probability sigmoid(y) on the same 0-1 scale for every K; no-data pixels gray."""
     rgb = colormap(logits.sigmoid().numpy())
     rgb[labels == 0] = 90
-    return _tile(rgb)
+    return rgb
+
+
+def prob_tile(logits, labels):
+    return _tile(prob_rgb(logits, labels))
 
 
 def colorbar(width, height=12):
@@ -168,14 +261,49 @@ def colorbar(width, height=12):
     return Image.fromarray(bar)
 
 
-def diff_tile(a, b):
+def diff_rgb(a, b):
     d = (a.sigmoid() - b.sigmoid()).abs().numpy() ** 0.5          # sqrt: small differences stay visible
     heat = np.stack([d, d * 0.6, np.zeros_like(d)], -1)          # black -> orange
-    return _tile((255 * heat.clip(0, 1)).astype(np.uint8))
+    return (255 * heat.clip(0, 1)).astype(np.uint8)
 
 
-def panel(row, image, labels, outputs):
-    img = _tile((255 * image[0].permute(1, 2, 0).cpu().numpy()).clip(0, 255).astype(np.uint8))
+def diff_tile(a, b):
+    return _tile(diff_rgb(a, b))
+
+
+def crop_all(image, labels, outputs, crop):
+    """The same crop of the image [1, 3, H, W], labels [H, W] and every output [H, W]."""
+    return (crop_array(image, crop), crop_array(labels, crop),
+            {k: crop_array(v, crop) for k, v in outputs.items()})
+
+
+def write_tiles(folder, image, labels, outputs, crop=None):
+    """One uncaptioned PNG per tile (see module doc) in `folder`; returns the file names."""
+    folder.mkdir(parents=True, exist_ok=True)
+    full = image_rgb(image)
+    image, labels, outputs = crop_all(image, labels, outputs, crop)
+    tiles = {"image": image_rgb(image), "truth": truth_rgb(labels),
+             "reset": error_rgb(outputs["reset"], labels), "zdiff": diff_rgb(outputs["k4"], outputs["reset"])}
+    for k in KS:
+        tiles[f"k{k}"] = error_rgb(outputs[f"k{k}"], labels)
+        tiles[f"mask_k{k}"] = mask_rgb(outputs[f"k{k}"], labels)
+        tiles[f"prob_k{k}"] = prob_rgb(outputs[f"k{k}"], labels)
+    for name, rgb in tiles.items():
+        _full(rgb).save(folder / f"{name}.png")
+    names = sorted(tiles)
+    if crop is not None:
+        x, y, w, h = crop
+        box = Image.fromarray(full)
+        width = max(2, round(max(box.size) / 256))
+        ImageDraw.Draw(box).rectangle([x, y, x + w - 1, y + h - 1], outline=(255, 40, 40), width=width)
+        box.save(folder / "image_box.png")
+        names.append("image_box")
+    return names
+
+
+def panel(row, image, labels, outputs, crop=None):
+    image, labels, outputs = crop_all(image, labels, outputs, crop)
+    img = _tile(image_rgb(image))
     tiles = [(img, "image"), (truth_tile(labels), "truth"),
              *[(error_tile(outputs[f"k{k}"], labels), f"K={k}  q {row[f'q_k{k}']:.1f}") for k in KS],
              (error_tile(outputs["reset"], labels), f"K=4 z-reset  q {row['q_reset']:.1f}"),
@@ -187,7 +315,9 @@ def panel(row, image, labels, outputs):
     draw = ImageDraw.Draw(out)
     draw.text((8, 8), f"{row['id']}   K=4 IoU {row['iou_k4']:.1f}  clDice {row['cldice_k4']:.1f}  "
                       f"BIoU {row['biou_k4']:.1f}   road {100 * row['road_frac']:.1f}%   "
-                      "white hit / red false road / blue missed / gray no-data", fill=(0, 0, 0))
+                      "white hit / red false road / blue missed / gray no-data"
+                      + (f"   crop x,y,w,h {','.join(map(str, crop))} (scores: whole image)" if crop else ""),
+              fill=(0, 0, 0))
     for i, (tile, caption) in enumerate(tiles):
         x, y = (i % cols) * TILE, head + (i // cols) * (TILE + cap)
         draw.text((x + 6, y + 4), caption, fill=(0, 0, 0))
@@ -328,6 +458,12 @@ def main():
     p.add_argument("--data-root", type=Path, default=default_data_root())
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--n", type=int, default=6, help="images per category")
+    p.add_argument("--seed", type=int, default=0, help="seed of the `random` category")
+    p.add_argument("--ids", type=parse_ids,
+                   help="only these images (comma-separated ids, or a file with one id per line), drawn in "
+                        "this order as category `ids`; for the same tiles across models")
+    p.add_argument("--tiles", action="store_true", help="also one uncaptioned PNG per tile (see module doc)")
+    p.add_argument("--crop", type=parse_crop, help="zoom panels and tiles to x,y,w,h (image pixels)")
     p.add_argument("--min-road", type=float, default=0.01, help="skip images with less road (fraction)")
     p.add_argument("--max-images", type=int, help="score only the first N validation images")
     p.add_argument("--from-csv", type=Path, help="reuse scores.csv instead of scoring again")
@@ -350,6 +486,11 @@ def main():
     val = [r for r in read_folds(args.folds, args.data_root) if r["fold"] == args.val_fold]
     val = val[:args.max_images] if args.max_images else val
     by_id = {r["id"]: r for r in val}
+    if args.ids:
+        missing = [i for i in args.ids if i not in by_id]
+        if missing:
+            p.error(f"--ids not in validation fold {args.val_fold}: {', '.join(missing)}")
+        val = [by_id[i] for i in args.ids]
     args.out.mkdir(parents=True, exist_ok=True)
 
     if args.from_csv:
@@ -367,7 +508,11 @@ def main():
             w.writeheader()
             w.writerows(rows)
 
-    chosen = choose(rows, args.n, args.min_road)
+    if args.ids:
+        scored = {r["id"]: r for r in rows}
+        chosen = {"ids": [scored[i] for i in args.ids]}
+    else:
+        chosen = choose(rows, args.n, args.min_road, args.seed)
     for cat, picks in chosen.items():
         folder = args.out / cat
         folder.mkdir(exist_ok=True)
@@ -375,7 +520,11 @@ def main():
             r = by_id[row["id"]]
             image = load_image(r["image"])[None]
             outputs = run_image(model, base, image.to(device))
-            panel(row, image, _labels(r), outputs).save(folder / f"{_panel_name(rank, row['id'])}.png")
+            labels = _labels(r)
+            name = _panel_name(rank, row["id"])
+            panel(row, image, labels, outputs, args.crop).save(folder / f"{name}.png")
+            if args.tiles:
+                write_tiles(folder / "tiles" / name, image, labels, outputs, args.crop)
         print(f"{cat}: " + ", ".join(f"{r['id']} (q4 {r['q_k4']:.1f}, q0 {r['q_k0']:.1f}, "
                                      f"flip {r['z_flip']:.1f}%)" for r in picks), flush=True)
     (args.out / "chosen.json").write_text(json.dumps(

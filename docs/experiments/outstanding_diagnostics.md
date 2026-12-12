@@ -1,5 +1,7 @@
 # Outstanding diagnostics and examples (2026-12-07, evening)
 
+> **Final log (2026-12-10).** Every job below has finished or was dropped; nothing is outstanding. Presented model: **C, the LITL Refiner** (decided 12-09, §I/§J), not the T2/imglr3 choice described in the intro. Leaderboard entries 12-09: C s0, ViT-L s0, ViT-L + imglr3 s1. Final numbers: [k_tables.md](k_tables.md). This file is kept as the job log.
+
 **Decision: we present and submit EMA weights** (`refiner_ema.safetensors` = EMA, decay 0.999, at the final epoch; no checkpoint selection on fold 0).
 Why: on every ViT-S run the final EMA is within ±0.06 of the best raw epoch on the fold-0 leaderboard score (T2 61.04/60.95 vs 60.98/60.90, imglr3 61.23 vs 61.28), with the same K4−K1. Raw weights can dip at the last epoch (unetmid s0: 59.98 raw vs 60.63 EMA). ViT-L s0: EMA 62.18 vs raw 62.15.
 Slide wording: "Nominated weights: EMA (0.999) at the final epoch, no validation-based checkpoint selection; recipe choices were made on fold 0."
@@ -7,7 +9,7 @@ Slide wording: "Nominated weights: EMA (0.999) at the final epoch, no validation
 The handout asks for the **same checkpoint** in the K-sweep, interventions, examples and the leaderboard. So every diagnostic below runs on `refiner_ema`.
 The diagnostics that exist today (T2 ksweep/seams/flips/examples) used `refiner_best` (raw) and are superseded.
 
-Presented model: a ViT-S run, **T2-e80** or **T2 + imglr3** (decide when imglr3 s1 lands, Dec 8 morning).
+Presented model (as planned on 12-07): a ViT-S run, T2-e80 or T2 + imglr3. Final: C (see note above).
 GPU-hours are measured where we have a past job (qacct), otherwise estimated; one GPU per job.
 
 ## A. Prerequisites (code, no GPU)
@@ -81,7 +83,7 @@ Numbers: one-evaluator re-eval (`runs/reeval_s{0,1}/table.md`) where available, 
 
 | # | Ablation (parent → change) | Hypothesis stated before the run | Result (s0 / s1) | Story it supports | Status |
 |---|---|---|---|---|---|
-| **E1 (recommended)** | **Damaged-feedback training**: B0 → K2b (later steps trained on a damaged y_t) | Training on damaged feedback teaches the loop to correct its input, so the K1→K4 gain grows | K4−K1 +0.42 / +0.13 → **+0.52 / +0.51**; score 59.42 / 59.51 → 59.70 / 59.77; loop checks 10, 9 → 11, 12 of 12 | The loop (K1 → K4), which the TA cares about most | Done, both seeds in re-eval; flips s0 on both, s1 flips missing |
+| **E1 (recommended)** | **Random-strength y0 damage**: B0 → K2b (`--damage-strength 0.25,1`: damaged y0 blended at s ~ U(0.25, 1) instead of full strength; only y0 is damaged, y_t is not) | Mildly damaged step-1 inputs look like what later steps receive, so the shared step() learns small corrections and the K1→K4 gain grows | K4−K1 +0.42 / +0.13 → **+0.52 / +0.51**; score 59.42 / 59.51 → 59.70 / 59.77; loop checks 10, 9 → 11, 12 of 12 | The loop (K1 → K4), which the TA cares about most | Done, both seeds in re-eval; flips s0 on both, s1 flips missing |
 | **E2 (recommended)** | **Image CNN paths**: K2b → noimg / nohead / notok | The CNN gives the pixel-level edge detail the patch tokens lack, so removing it hurts BIoU most | BIoU K4 16.22 → **14.03** (noimg), 14.27 (nohead), 15.86 (notok); score −0.95 / −1.13 / −0.59 (2-seed means) | Component → function: "the CNN is what fixes boundaries" | Done, flips + seams both seeds; not in the one-evaluator re-eval |
 | E3 | **clDice loss removed**: head C → B0 | Soft clDice rewards 1-px holes (pinholes) that raise clDice and cut BIoU | Holes K1 123,741 → 1,109; BIoU 12.73 → 16.20; clDice 81.31 → 76.29; score 60.12 / 59.70 → 59.42 / 59.51 | Motivates the loss choice; explains the clDice gap on the leaderboard | Done, re-eval both seeds. **Two factors**: run.json shows clDice 0.2 → 0 *and* dice 1.0 → 0.25 (edge 4 unchanged); disclose, or present as "loss recipe" |
 | E4 | **Training past K4**: K2b-e80 → T2-e80 (6 train steps + step weights) | Supervising K5-K6 keeps K6/K8 from drifting | K8−K4 0.00 / −0.34 → −0.04 / −0.13; K4−K1 +0.41 / +0.81 → +0.70 / +0.67 | Stability at K > 4 | Done. Two factors bundled (steps + weights); mixed across seeds |
@@ -140,3 +142,72 @@ Expected worst case after the changes: talk diagnostics done ~10:00-11:00 Dec 8.
 
 **12-07 20:45 decision: SPADE s0 keeps running to ep80 (ep50 EMA K4 61.34, par with unetmid 61.18/61.31; K4−K1 +0.53 vs +0.73/+0.64), no s1, its diags stay at -p -1.** Earlier note: **U-Net SPADE s0 (9144745) is conditional**: depending on its performance it may be stopped early, will likely get no s1, and may get no diagnostics.
 Its EMA seams/flips (9148547/48, -p -1) are chained to it; if it is stopped (`qdel 9144745`), delete them first (deleting the predecessor releases them).
+
+## H. Queue state 12-07 23:00 and Dec 8 to-dos
+
+**Released 22:48:** ViT-L + imglr3 s1 `qrls 9148685` (earlier than the planned ~05:30; user call). Fast GPU list, so it waits for a fast lane together with U-Net SPADE s1 9153640.
+**All chained diags now at `-p 0`** (a `-p -1` job loses every -pub GPU to other users' priority-0 jobs): ksweep T2 s1 9153702; seams/flips SPADE s0 9153752/53, ViT-L+imglr3 s0 9153754/55, s1 9153756/57, SPADE s1 9153758/59. Only flips-vitl 9148544 (already running) kept -1.
+
+Queue on Dec 8, after the talk diagnostics (B1-B3) are done or running, all on `refiner_ema`, `-p 0`, wide GPU list:
+
+| Job | When | Purpose |
+|---|---|---|
+| **ViT-L s0 EMA ksweep** (`ksweep.py --run fdzeolla-attempt11-k2b-t2-vitl-e80 --weights refiner_ema --out weights/ksweep/vitl-e80-ema`, h_rt 5 h, ~3 GPU-h est.) | after the others | **Paper**, not the talk: ViT-L stress K1→K4 (history.csv logs stress only at K4), reset/no-feedback on all tiles (only a 50-tile check today), latency/memory of the submitted encoder; Q2 (loop gain vs encoder) |
+| **Per-tile random examples** (B6: `jobs/examples.sh RUN 0 refiner_ema --tiles` with the `random` category) | once the presented ViT-S model is chosen (imglr3 s1 lands ~05:30) | TA: random successes/failures, intermediate masks |
+| **Progression panel** (B5: `diag/compare_runs.py`, presented EMA model as last row) | after the re-eval rows (B4) | Same tiles across milestones |
+| **Cross-model examples** (`examples.py --ids` on the same images for the presented model vs T2/K2b/ViT-L) | after C2 picks the ids from `counts.npz` | Same-image comparison |
+
+Full tables (normal + stress, quality/IoU/clDice/BIoU by K): [k_tables.md](k_tables.md). Numbers behind the ViT-L ksweep (EMA, final epoch, fold 0): normal K4−K1 ViT-L +0.45 / +0.51 vs T2 +0.72 / +0.72, imglr3 s0 +0.95;
+stress K4 − normal K4 ViT-L −0.59 / −0.57 vs T2 −0.49 / −0.73, imglr3 −0.37; stress K4−K1 (ksweep) T2 +0.70, imglr3 +1.07, ViT-L unknown.
+
+## I. Dec 8 morning: presented model = imglr3; queue (submitted 07:40, `-p 0`, wide GPU list)
+
+Results at 07:17 (fold 0, ep80 EMA K4): imglr3 s0/s1 61.54 / 61.76 (mean 61.65) vs T2 61.29, K4−K1 +0.94 / +1.24 → **presented ViT-S = imglr3** (user, Dec 8).
+ViT-L s1 62.36 (mean 62.39); ViT-L+imglr3 s0 62.09 (< ViT-L s0 62.41); U-Net SPADE s0 61.76.
+
+| Job | ID | Output |
+|---|---|---|
+| reeval s0 rows imglr3 / onestep / vitl / spade (EMA) | 9160936 | `weights/reeval_s0` |
+| reeval s1 rows T2 / imglr3 / vitl (EMA) | 9160937 | `weights/reeval_s1` |
+| B5 progression a7 → a10 → B0 → K2b → K2b-e80 → T2-ema → imglr3-ema (after 9160936) | 9160938 | `weights/compare_progression_ema` |
+| ViT-L s0 EMA seams / flips | 9160939 / 9160940 | `seams_ema/`, `flips_ema/` |
+| ViT-L s0 EMA ksweep (paper) | 9160941 | `weights/ksweep/vitl-e80-ema` |
+| B6 examples imglr3 s0 EMA `--tiles` (incl. `random`) | 9160942 | `examples_ema/` |
+| Exports ViT-L s0, ViT-L s1, SPADE s0, imglr3 s0, imglr3 s1 (EMA) | 9160943-47 | `submissions/attempt11_<name>_ema_fold0[.zip]` |
+
+Still to do: cross-model `--ids` examples (after C2 from the imglr3 ksweeps), pick 3 entries, scp bundles to `dist/` + md5. `diag/export.sh` now mirrored in the repo.
+
+09:30 Dec 8: U-Net SPADE s1 done (EMA K4 61.34, stress 60.64; s0 61.76) → SPADE 2-seed score 61.20 vs imglr3 61.25, unetmid 60.91 (K4 61.55 vs 61.65 / 61.24). Done: reeval s0/s1 rows (match history.csv; all 12/12 loop checks except one-step 0/12), imglr3 s1 ksweep, progression panel `weights/compare_progression_ema`. k_tables.md regenerated. SPADE s0 stays the SPADE bundle (better seed).
+
+09:42 Dec 8 (user go): EMA ksweeps to fill the stressed IoU/clDice/BIoU columns of k_tables.md (`-p 0`, wide GPU list, h_rt 5 h): U-Net SPADE s0 9161638 → `weights/ksweep/spade-e80-ema`, SPADE s1 9161639 → `spade-e80-s1-ema`, ViT-L s1 9161640 → `vitl-e80-s1-ema`. Regenerate k_tables.md when they land.
+
+**C2 done (Dec 8, local, `diag/rank_examples.py`).** Per-tile quality from the imglr3 s0/s1 EMA ksweep `counts.npz` (cross-checked against the reeval `scores.csv`: s1 exact, s0 ≤ 0.13 point GPU noise), tiles with ≥ 1 % road, same sign on both seeds required.
+Eligible: z helps 339 / hurts 50 tiles; K4 > K1 on 275 / < K1 on 69. Outputs in `weights/c2_rankings/` (`rankings.csv`, `ids_{z_helps,k_gain,z_hurts,k_loss}.txt`).
+Cross-model ids (`ids_cross_model.txt`, top 3 per list): z helps rural/81, urban/2333, urban/2364; K gain rural/2708, rural/763; z hurts urban/2039, rural/408, urban/2448; K loss urban/3868.
+Next: `examples.py --ids weights/c2_rankings/ids_cross_model.txt --tiles` on SCC for imglr3 s0, T2, K2b-e80, ViT-L s0 (all `refiner_ema`).
+
+13:30 Dec 8: ViT-L + imglr3 s1 done (EMA score 62.43, best single fold-0 checkpoint; 2-seed 62.17 vs ViT-L 62.16). Queued (`-p 0`, wide list): export EMA s1 9166653 → `submissions/attempt11_vitl_imglr3_e80_s1_ema_fold0`; reeval rows `vitl-imglr3-e80-ema` s0 9166654, s1 9166655. No ksweep (ViT-L ksweeps cover the architecture).
+
+## J. Dec 9: presentation material for C (SPADE + T2 + imglr3), kept separate from imglr3
+
+C and imglr3 tie (2-seed score 61.25 each); the presented model is picked at 16:30. Everything for C goes to its own folders, never into imglr3's.
+Submitted 10:08 (`-p 0`, wide GPU list, from the fdzeolla checkout; script hashes match the repo):
+
+| Job | ID | Output |
+|---|---|---|
+| C s0 EMA gallery `--tiles` (random, improves, late, uses_z, worst, best) | 9186226 | `weights/fdzeolla-attempt11-k2b-t2-unetmid-spade-imglr3-e80/fold0/examples_ema/` |
+| reeval row `spade-t2lr3-ema` into `reeval_s0` | 9186227 | `weights/reeval_s0/spade-t2lr3-ema/` |
+| progression a7 → a10 → B0 → K2b → K2b-e80 → T2-ema → imglr3-ema → spade-t2lr3-ema (after 9186227) | 9186228 | `weights/compare_progression_c_ema` |
+| C s0 EMA, C's own picks rural/672, urban/3544, rural/540 (`--ids --tiles`) | 9186243 | `.../fold0/examples_ema_ids/` |
+
+Local (no GPU): `diag/rank_examples.py` on C's s0/s1 ksweep counts → `project_a/cli/weights/c2_rankings_c/` (z helps 343 / hurts 53, K4 > K1 290 / < 69; imglr3 339 / 50, 275 / 69).
+"Both help, every step improves, both seeds": 41 tiles for C (imglr3 46); top rural/672, rural/2576, rural/280, rural/741, rural/725, urban/2365, urban/3544, rural/540.
+imglr3's picks don't transfer (rural/2708 fails on C s0). Stacked SPADE K-sweeps added to `slide_kit/ksweep_ema.csv`; slide kit section P2.
+All 4 jobs exit 0 (10:43). reeval_s0 row spade-t2lr3-ema 61.28, 12/12, holes 720 / 659. Repo galleries built locally (`--share`): `attempt11_spade_t2lr3_e80_ema_examples` (7 MB), `attempt11_spade_t2lr3_e80_ema_picks` (0.6 MB), `progression_a7_to_spade_t2lr3_ema` (47 MB).
+
+**SPADE state ablation (Dec 9, user go 11:20).** Does C's CNN use the loop state? `diag/ksweep.py --kmax 4 --interventions plain spade_frozen spade_off` on C s0/s1 EMA (frozen weights; shows reliance, not necessity):
+spade_frozen = the CNN always gets the step-1 state (y0, z0), so E stays at its step-1 value; spade_off = gamma = beta = 0 (C's zero-init start = cond none).
+Jobs 9187271 (s0), 9187272 (s1) → `weights/ksweep/spade-t2lr3[-s1]-ema-spadeabl/`. Test: `tests/test_ksweep_spade.py` (passes locally, 210 tests total, and on SCC). ksweep.py synced to SCC `code/fdzeolla/diag` (md5 6e7d4c10; previous = HEAD 4cf6927f).
+Reading: a clear K4 drop (> 0.5) → the CNN is really in the loop (argument for presenting C); ~0 → it acts like imglr3's fixed E (present imglr3).
+Done 12:55 (exit 0; plain reproduces the ksweep exactly). K4 vs plain, s0 / s1: spade_frozen −2.20 / −1.58 (K4−K1 −1.10 / −0.56: the loop goes backwards), spade_off −0.82 / −1.16 (K4−K1 +1.20 / +1.03 kept, K1 −0.92 / −1.16); BIoU −1.4 to −2.0 in both. → C's CNN is in the loop. Table in slide kit §P2. C one-step control: on hold (user).
+SPADE ablation panels (user go 13:10): new `diag/spade_panels.py` (+ `tests/test_spade_panels.py`; synced to SCC, md5 3a12dbc3) draws plain / state frozen / SPADE off rows (K1, K2, K4 errors, K4 probability) plus |E_t − E_1| U-Net change maps. Job 9189110 on C s0 EMA, tiles rural/302, rural/418, urban/2064, rural/63, urban/3520 (both modes hurt on both seeds, loop gains) → `weights/spade_panels_c_s0` → `docs/experiments/c_spade_ablation_panels/` (done 13:05, exit 0, 2.1 MB; per-tile K4 matches the ablation ksweep; U-Net change |E4 − E1| 31–36 % of |E1|).

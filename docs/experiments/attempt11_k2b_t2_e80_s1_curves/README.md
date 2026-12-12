@@ -1,16 +1,16 @@
-# Training curves: attempt11-k2b-t2-e80-s1, fold 0 (epoch 69)
+# Training curves: attempt11-k2b-t2-e80-s1, fold 0
 
 Made by `project_a/cli/curves.py` from the run's `history.csv`. Validation runs on the whole held-out fold every few epochs (the points); training values are epoch means. Quality = 0.5 IoU + 0.3 clDice + 0.2 Boundary IoU, in percent, counted over all pixels of the fold.
 
-Last validation: epoch 60. Best K=4 quality: epoch 60.
+Last validation: epoch 80. Best K=4 quality: epoch 80.
 
-| Epoch 60 | K=0 (H0) | K=1 | K=2 | K=4 |
+| Epoch 80 | K=0 (H0) | K=1 | K=2 | K=4 |
 |---|---|---|---|---|
-| Quality | 55.6 | 59.9 | 60.8 | 61 |
-| IoU | 63.8 | 67.6 | 68.3 | 68.5 |
-| clDice | 72.4 | 76 | 77.3 | 77.6 |
-| Boundary IoU | 10.1 | 16.3 | 17 | 17.3 |
-| Loss | 0.267 | 0.216 | 0.212 | 0.211 |
+| Quality | 55.6 | 60.6 | 61.1 | 61.2 |
+| IoU | 63.8 | 68.1 | 68.4 | 68.5 |
+| clDice | 72.4 | 77.2 | 77.9 | 78.1 |
+| Boundary IoU | 10.1 | 16.8 | 17.5 | 17.7 |
+| Loss | 0.267 | 0.216 | 0.214 | 0.213 |
 
 ## Validation quality
 
@@ -42,17 +42,17 @@ Per step t on the first 50 validation tiles, run for 8 steps (past the trained K
 
 ![Loop diagnostics](loop.svg)
 
-Loop diagnostics at epoch 60:
+Loop diagnostics at epoch 80:
 
 | Step t | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|
-| Loss | 0.175 | 0.171 | 0.17 | 0.169 | 0.168 | 0.168 | 0.168 | 0.167 |
-| Mean abs dy | 3.992 | 1.026 | 0.448 | 0.195 | 0.148 | 0.121 | 0.116 | 0.108 |
-| Mean abs dz | 0.488 | 0.274 | 0.146 | 0.096 | 0.069 | 0.051 | 0.04 | 0.031 |
-| Gate u | 0.547 | 0.462 | 0.389 | 0.345 | 0.332 | 0.321 | 0.318 | 0.314 |
+| Loss | 0.169 | 0.164 | 0.163 | 0.162 | 0.162 | 0.161 | 0.161 | 0.161 |
+| Mean abs dy | 3.905 | 1.316 | 0.679 | 0.308 | 0.206 | 0.156 | 0.135 | 0.12 |
+| Mean abs dz | 0.457 | 0.26 | 0.143 | 0.098 | 0.075 | 0.058 | 0.045 | 0.036 |
+| Gate u | 0.527 | 0.476 | 0.411 | 0.365 | 0.345 | 0.333 | 0.325 | 0.32 |
 
 Quality on the same 50 tiles:
 
 | K=4 | K=8 | K=4, z reset every step | K=4, y0 fed back instead of y_t |
 |---|---|---|---|
-| 66.5 | 66.5 | 64.6 | 60.7 |
+| 67.1 | 67.1 | 65.5 | 61.3 |

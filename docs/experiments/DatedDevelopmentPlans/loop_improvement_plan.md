@@ -1,5 +1,8 @@
 # Loop improvement: making K1 -> K2 -> K4 clearly better
 
+> **Historical: dated plan.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../../README.md) and [architecture_timeline.md](../architecture_timeline.md).
+
+
 Status: round 1 finished 2026-12-03, all worse than K2b. Track K in `next_steps_loss_and_iteration.md` (same K-numbers).
 Baselines: B0 (edge4 + dice 0.25, no clDice) score 59.47, K4-K1 +0.28; **K2b** (B0 + `--damage-strength 0.25,1`)
 score **59.74**, K4-K1 +0.52.

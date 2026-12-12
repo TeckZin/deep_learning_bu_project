@@ -138,7 +138,7 @@ class SpatialHead(nn.Module):
          z'   = (1 - u) * z + u * tanh(c)             GRU-style update at z's resolution; bounded for any K
     """
 
-    def __init__(self, d, patch, cfg, c_edges, cz) -> None:
+    def __init__(self, d, patch, cfg, c_edges, cz, c_commit=0) -> None:
         super().__init__()
         self.patch = patch
         self.dy_cap = cfg.dy_cap
@@ -149,7 +149,7 @@ class SpatialHead(nn.Module):
         nn.init.normal_(self.proj.weight, std=0.01)
         nn.init.zeros_(self.proj.bias)
         self.ctx = nn.Linear(d, cfg.ctx) if cfg.ctx > 0 else None
-        layers, c = [], 2 + cfg.ctx + c_edges + cz
+        layers, c = [], 2 + cfg.ctx + c_edges + cz + c_commit                 # + commit map c (attempt13)
         for dil in cfg.dilations:
             layers += [nn.Conv2d(c, cfg.hidden, 3, padding=dil, dilation=dil), nn.GELU()]
             c = cfg.hidden
@@ -160,7 +160,7 @@ class SpatialHead(nn.Module):
         self.z_out = nn.Conv2d(cfg.hidden + cz, 2 * cz, 3, padding=1)          # u, c
         self.gate_mean = None          # mean u of the last call, read by evaluation.loop_diagnostics
 
-    def forward(self, tokens, h, w, logits, z, edges=None):
+    def forward(self, tokens, h, w, logits, z, edges=None, commit=None):
         H, W = logits.shape[-2:]
         B = tokens.shape[0]
         t = self.norm(tokens)
@@ -174,6 +174,8 @@ class SpatialHead(nn.Module):
         if edges is not None:
             inputs.append(edges.to(coarse.dtype))
         inputs.append(F.interpolate(z, size=(H, W), mode="bilinear", align_corners=False).to(coarse.dtype))
+        if commit is not None:
+            inputs.append(commit.to(coarse.dtype))
         feats = self.stack(torch.cat(inputs, dim=1))                         # [B, hidden, H, W]
 
         r, g = self.dy_out(feats).chunk(2, dim=1)

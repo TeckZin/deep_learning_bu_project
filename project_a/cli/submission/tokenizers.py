@@ -67,7 +67,7 @@ class SplitTokenizer(nn.Module):
       fuse="mlp"     token = MLP([Tx ; Ty ; Tz])    x, y, z can interact before the first attention
     """
 
-    def __init__(self, c_x, c_edges, cz, z_stride, d, patch, cfg, add_pos) -> None:
+    def __init__(self, c_x, c_edges, cz, z_stride, d, patch, cfg, add_pos, c_commit=0) -> None:
         super().__init__()
         if cfg.fuse not in ("concat", "mlp"):
             raise ValueError(f"split tokenizer: fuse must be 'concat' or 'mlp', got {cfg.fuse!r}")
@@ -77,7 +77,7 @@ class SplitTokenizer(nn.Module):
         self.add_pos = add_pos
         self.x_norm = nn.LayerNorm(c_x)
         self.tok_x = nn.Sequential(nn.Conv2d(c_x + c_edges, d, 1), nn.GELU(), nn.Conv2d(d, d, 1))
-        self.tok_y = nn.Conv2d(3, d, kernel_size=patch, stride=patch)
+        self.tok_y = nn.Conv2d(3 + c_commit, d, kernel_size=patch, stride=patch)   # + commit map c (attempt13)
         self.tok_z = nn.Conv2d(cz, d, kernel_size=patch // z_stride, stride=patch // z_stride)
         self.source_norms = nn.ModuleList([nn.LayerNorm(d) for _ in range(3)])   # one each for x, y, z
         if cfg.fuse == "concat":
@@ -86,7 +86,7 @@ class SplitTokenizer(nn.Module):
             self.fuse = nn.Sequential(nn.Linear(3 * d, d), nn.GELU(), nn.Linear(d, d))
         self.norm = nn.LayerNorm(d)
 
-    def forward(self, x, edges, logits, z, offset=None):
+    def forward(self, x, edges, logits, z, offset=None, commit=None):
         H, W = logits.shape[-2:]
         h, w = H // self.patch, W // self.patch
         if h == 0 or w == 0:
@@ -97,7 +97,10 @@ class SplitTokenizer(nn.Module):
             x = torch.cat([x, F.adaptive_avg_pool2d(edges, (h, w))], dim=1)
         p = logits.sigmoid()
         tx = self.tok_x(x)
-        ty = self.tok_y(torch.cat([p, logits.clamp(-10, 10) / 10, 4 * p * (1 - p)], dim=1))[..., :h, :w]
+        answer = [p, logits.clamp(-10, 10) / 10, 4 * p * (1 - p)]
+        if commit is not None:
+            answer.append(commit.to(p.dtype))
+        ty = self.tok_y(torch.cat(answer, dim=1))[..., :h, :w]
         tz = self.tok_z(z)[..., :h, :w]
         parts = [norm(t.flatten(2).transpose(1, 2)) for norm, t in zip(self.source_norms, (tx, ty, tz))]
         tokens = self.fuse(torch.cat(parts, dim=-1))                         # [B, N, d]

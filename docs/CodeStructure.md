@@ -1,7 +1,7 @@
 # Code structure (Project A)
 
 Start here. This page shows how the code fits together and which file to run or edit.
-Design rationale and decisions: [ModularRefactorPlan.md](ModularRefactorPlan.md).
+Final model (C, LITL Refiner) and how to reproduce it: [root README](../README.md). Run-by-run design history: [architecture_timeline.md](experiments/architecture_timeline.md). The original refactor plan is in [historical/ModularRefactorPlan.md](historical/ModularRefactorPlan.md).
 Pipeline stages it maps to: [ModulesAndDesignDecisions.md](ModulesAndDesignDecisions.md).
 Team space on the SCC (shared runs, logs, env, permissions): [SCC.md](SCC.md).
 How to change each pipeline stage (file, config knob, rules): [ChangingTheArchitecture.md](ChangingTheArchitecture.md).
@@ -18,7 +18,7 @@ All paths are relative to `project_a/cli/`.
 | Build the leaderboard zip | `python export_submission.py --refiner CKPT --zip --check IMAGES` | `dist/submission/`, `dist/submission.zip` |
 | Run the leaderboard inference | `python infer.py --input IMAGES --output OUT` | `OUT/k<K>/<id>.png`, `OUT_intermediate/` |
 | Fold manifest for staff tools | `python splits.py manifest --fold F --out val_foldF --stress` | `val_foldF/`, `val_foldF_stress/` |
-| Check everything still works | `python -m unittest discover -s tests` | (35 tests) |
+| Check everything still works | `python -m unittest discover -s tests` | (all tests) |
 | See presets and their sizes | `python -m submission.model` | (prints) |
 
 `$ROADSEG_DATA` points at the dataset folder (`.../RoadSeg/dataset`, containing `Train/` and `Val/`).
@@ -34,7 +34,7 @@ flowchart LR
     folds --> tr["train.py<br/>refiner"]
     exp[/"experiments/exp.json<br/>+ --arch / --set"/] --> tr
     h0w --> tr
-    tr --> rw[/"weights/run/foldF/<br/>refiner_best.safetensors"/]
+    tr --> rw[/"weights/run/foldF/<br/>refiner_ema.safetensors<br/>(final-epoch EMA, shipped)"/]
     rw --> ex["export_submission.py"]
     h0w --> ex
     ex --> zip[/"dist/submission.zip<br/>infer.py, frozen_encoder.py,<br/>submission/, 1 weights file"/]
@@ -53,19 +53,25 @@ project_a/cli/
 │   ├── memory.py             grid → z0 (memory initialization)   doc stage 6
 │   ├── core.py               the shared transformer (model.core)   doc stages 9-11
 │   ├── output_heads.py       grid tokens → dy                 doc stages 12-13
+│   ├── image.py              full-resolution image CNN (flat or U-Net trunk; SPADE conditioning on the loop state)
+│   ├── maps.py               optional error maps of y as inputs (R3, lost)
+│   ├── point_head.py         optional PointRend-style point head (K7, lost)
 │   └── pos.py                2D sin/cos position code
 ├── frozen_encoder.py         frozen encoder + H0 heads → (f, y0)   doc stages 2, 4 (shipped)
 ├── infer.py                  leaderboard CLI: encode stage + refine stage (shipped)
 ├── data.py                   tile dataset, augmentation, crops, y0 degradation   doc stage 1
 ├── splits.py                 CV folds, OOF / halves plan, fold manifests        doc stage 3
-├── losses.py                 BCE + Dice + clDice
+├── losses.py                 edge-weighted BCE + Dice (+ clDice, skeleton recall; off in C)
 ├── evaluation.py             validate at any K; K=0 is the peek-in eval        doc stages 4b, 14
 ├── train_h0.py               train H0 heads for a fold
 ├── train.py                  train the refiner for a fold
 ├── export_submission.py      build dist/submission(.zip), --check runs it from an empty folder
 ├── experiments/*.json        training recipes (one per experiment; fold_overrides per fold)
-├── jobs/                     SCC: cv.sh, train_h0.sh, train.sh, common.sh; past/ = old scripts
-├── tests/test_project.py     our tests (presets, config, folds, end to end)
+├── examples.py, curves.py    image → mask galleries and training-curve galleries (docs/experiments/*)
+├── seams.py                  patch-seam and hole measurements
+├── diag/                     analysis scripts: ksweep, flips, unc, k_tables, runs_table, compare_runs, export.sh
+├── jobs/                     SCC: cv.sh, train_h0.sh, train.sh, examples.sh, seams.sh, common.sh; past/ = old scripts
+├── tests/                    our tests (test_project.py + one file per feature)
 ├── make_manifest.py          manifest from a whole LoveDA split (older; splits.py manifest does it per fold)
 └── staff kit, do not edit: predict.py baseline.py common.py metrics.py evaluate.py
     score.py make_stress.py make_demo.py smoke_test.py
@@ -83,5 +89,5 @@ project_a/cli/
 3. **Training-recipe change**: copy an `experiments/*.json`, change values, give it a new `"run"`.
 4. Run `python -m unittest discover -s tests`: every preset is checked against the staff
    runner's rules and the parameter caps.
-5. To submit it, set `ACTIVE` in `submission/config.py` to the preset, so the staff
-   `predict.py` builds the same model. (`infer.py` reads the architecture from the weights.)
+5. `infer.py` and `export_submission.py` read the architecture from the weights. `ACTIVE` in
+   `submission/config.py` is only the fallback for checkpoints without a stored config (and `train.py`'s default `--arch`).

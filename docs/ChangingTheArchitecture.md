@@ -37,10 +37,10 @@ set in `experiments/<name>.json`); run the tests.
 | 7 Tokenizer | `submission/tokenizers.py`, `TokenizerConfig` (`feat_norm`, `uncertainty`) | `--set tokenizer.feat_norm=false` |
 | 7a Cache | Inference: `infer.py` stage 1 writes `<OUTPUT>_intermediate/` | Training cache not built: stress augmentation changes the image and so the features |
 | 8 Fuse x, y, z | `tokenizers.py` (`fuse`: `sum` / `concat`); z joins as extra tokens in `model.py: step` | `--set tokenizer.fuse=concat`; a new fusion is a branch in `FusedTokenizer`. An image CNN stem would fuse here too. |
-| 9-11 QKV, positional rotation, attention, heads, norms, FFN, layers | `submission/core.py`, `CoreConfig` (`mode`, `layers`, `heads`, `ff_mult`, `dropout`); positions are additive today (`pos.py`, added in the tokenizer) | `--set core.layers=6`, `--set core.heads=4`; custom Q/K/V or RoPE needs a hand-written attention block (`nn.TransformerEncoderLayer` does not expose Q and K) |
-| 12 CNN | `submission/output_heads.py: PixelShuffleHead`, `HeadConfig` (`hidden`, `dilations`, `ctx`, `gate`) | `--set head.dilations=1,2,4`. 12a: the image (and features) **may** enter this CNN, because it runs inside the loop (TA, below); today it sees only state. 12b: z into the CNN needs `model.py` to pass the state to the head. |
+| 9-11 QKV, positional rotation, attention, heads, norms, FFN, layers | `submission/core.py`, `CoreConfig` (`mode`, `layers`, `heads`, `ff_mult`, `dropout`); 2D RoPE inside a hand-written attention block (`CoreConfig.pos="rope"`, all presets since attempt10); additive `pos.py` remains as an option | `--set core.layers=6`, `--set core.heads=4`, `--set core.pos=add` |
+| 12 CNN | `submission/output_heads.py: PixelShuffleHead`, `HeadConfig` (`hidden`, `dilations`, `ctx`, `gate`) | `--set head.dilations=1,2,4`. 12a: the image (and features) **may** enter this CNN, because it runs inside the loop (TA, below); since attempt10 the image CNN (`submission/image.py`, `ImageConfig`: `trunk` flat/unet, `cond` none/concat/spade) feeds the tokens and the head, and in C it is conditioned on the state (p, 4p(1−p), z) by SPADE. 12b: the spatial head reads z. |
 | 13 Head, memory creation | Prediction: `output_heads.py`; memory = the core's memory-token output, split off in `model.py: step` | A new head class goes in `HEADS`, selected with `head.kind` |
-| 14 Evaluation | `evaluation.py` (uses the staff `metrics.py`, don't edit it) | 14a visual tool not built yet: a new script reading `infer.py`'s `k<K>/` masks |
+| 14 Evaluation | `evaluation.py` (uses the staff `metrics.py`, don't edit it) | 14a visual tools: `examples.py` (galleries), `curves.py`, `diag/compare_runs.py`, `diag/spade_panels.py` |
 
 ## Where the image may go (TA ruling)
 

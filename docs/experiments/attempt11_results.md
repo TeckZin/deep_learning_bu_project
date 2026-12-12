@@ -1,7 +1,7 @@
 # attempt11: results
 
-Design: [`attempt11_design.md`](attempt11_design.md) (architecture, plus B0 and K2b in "Current recipe"). Detailed run logs:
-[`next_steps_loss_and_iteration.md`](next_steps_loss_and_iteration.md) (loss ladder, B0 round, track L/K ideas) and [`loop_improvement_plan.md`](loop_improvement_plan.md)
+Design: [`attempt11_design.md`](../historical/attempt11_design.md) (architecture, plus B0 and K2b in "Current recipe"). Detailed run logs:
+[`next_steps_loss_and_iteration.md`](DatedDevelopmentPlans/next_steps_loss_and_iteration.md) (loss ladder, B0 round, track L/K ideas) and [`loop_improvement_plan.md`](DatedDevelopmentPlans/loop_improvement_plan.md)
 (loop round 1, flip and uncertainty diagnostics). This page is the summary.
 
 All runs: fold 0 held out (839 images), 40 epochs, attempt11 architecture (4-layer core, bilinear head C,
@@ -89,7 +89,7 @@ BCE-only under-predicts road.
 - The no-harm loss freezes the loop (K1 = K2 = K4): never changing is the cheapest way never to harm.
 - The no-grad warm-up costs K1 (-1.6) with no later gain.
 - The point head placed after the dense update doesn't help; earlier placements are open
-  ([`loop_improvement_plan.md`](loop_improvement_plan.md), "K7 placement").
+  ([`loop_improvement_plan.md`](DatedDevelopmentPlans/loop_improvement_plan.md), "K7 placement").
 
 ## Diagnostics on K2b
 
@@ -128,8 +128,8 @@ BCE-only under-predicts road.
 ## Open
 
 - Later steps: no tested change has made K1 -> K4 clearly larger without lowering K1. Next candidates are in
-  [`loop_improvement_plan.md`](loop_improvement_plan.md) (point head read early into the tokens, a "visited" signal, no-harm on steps 2+
+  [`loop_improvement_plan.md`](DatedDevelopmentPlans/loop_improvement_plan.md) (point head read early into the tokens, a "visited" signal, no-harm on steps 2+
   only at a low weight).
 - Loss: skeleton recall instead of clDice, a low-weight soft BIoU, distance-aware boundary loss
-  ([`next_steps_loss_and_iteration.md`](next_steps_loss_and_iteration.md), track L).
+  ([`next_steps_loss_and_iteration.md`](DatedDevelopmentPlans/next_steps_loss_and_iteration.md), track L).
 - Held: 60-epoch training, larger image CNN or head, retraining on all folds for the final bundle.

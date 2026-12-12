@@ -1,0 +1,26 @@
+{
+  "comment": "attempt11 with detach_y false (docs/experiments/DatedDevelopmentPlans/recursion_gaps.md, item 4): gradients flow back through the fed-back mask y_t between steps, so later steps' losses also train earlier steps through y, not only through z. Everything else identical to attempt11.json; K2b flags (clDice 0, dice 0.25, damage strength 0.25-1) are passed on the command line.",
+  "run": "attempt11-nodetach",
+  "arch": "attempt11",
+  "h0_scheme": "oof",
+  "encoder": "dinov2_vits14",
+  "epochs": 40,
+  "steps": 4,
+  "batch_size": 8,
+  "crop": 512,
+  "lr": 0.0003,
+  "warmup": 500,
+  "pos_weight": 1.0,
+  "edge_weight": 4.0,
+  "cldice_weight": 0.2,
+  "stress_aug": 0.0,
+  "y0_aug": 0.5,
+  "y0_aug_kind": "offgrid",
+  "detach_y": false,
+  "val_every": 10,
+  "fold_overrides": {
+    "0": {
+      "val_stress_manifest": "weights/eval/val_fold0_stress/manifest.json"
+    }
+  }
+}

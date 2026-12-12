@@ -1,5 +1,8 @@
 # Loop architecture review: why steps 2-4 idle, and what looped models do differently (2026-12-05)
 
+> **Historical: dated plan.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../../README.md) and [architecture_timeline.md](../architecture_timeline.md).
+
+
 Follow-up (2026-12-06): gaps in the recursion plan, the detach_y run and the diagnosis step: [`recursion_gaps.md`](recursion_gaps.md).
 Added 2026-12-06: [section 5](#5-options-for-refinement-give-each-step-different-inputs-added-2026-12-06), options for giving each step different inputs (R1-R6).
 

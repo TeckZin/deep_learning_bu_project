@@ -13,6 +13,7 @@ import torch
 from data import load_image, load_mask
 from losses import seg_loss
 from metrics import Counts, image_counts, leaderboard_score, summarize
+from submission.model import commit_mask, state_parts
 
 VAL_KS = (0, 1, 2, 4)
 DIAG_STEPS = 8          # loop_diagnostics runs past the trained K=4 to see whether the loop settles
@@ -95,6 +96,8 @@ def loop_diagnostics(model, base, rows, device, loss_args, steps=DIAG_STEPS):
     Per step t (mean over tiles):
       dy_t     mean |y_t - y_t-1|: size of each correction (healthy: shrinks, but is not ~0 from t=2)
       dz_t     mean |z_t - z_t-1|: how much the memory changes
+      dh_t     mean |h_t - h_t-1|: how much the carried core tokens change (memory.carry_tokens only)
+      commit_t share of pixels committed after step t (memory.commit only)
       gate_t   mean GRU gate u (spatial memory only): ~0 = z frozen, ~1 = z overwritten every step
       loss_t   training loss of y_t, t = 0..steps: past the trained K it should level off, not rise
     Plus quality at K=4 and K=steps, and at K=4 under the staff runner's ablations (reset-state,
@@ -115,7 +118,12 @@ def loop_diagnostics(model, base, rows, device, loss_args, steps=DIAG_STEPS):
         for t in range(1, steps + 1):
             next_state, next_y = model.step(features, state, y)
             sums[f"dy_t{t}"] += (next_y - y).abs().mean().item()
-            sums[f"dz_t{t}"] += (next_state - state).abs().mean().item()
+            (z, h), (next_z, next_h) = state_parts(state), state_parts(next_state)
+            sums[f"dz_t{t}"] += (next_z - z).abs().mean().item()
+            if next_h is not None:
+                sums[f"dh_t{t}"] += (next_h - h).abs().mean().item()
+            if commit_mask(next_state) is not None:
+                sums[f"commit_t{t}"] += commit_mask(next_state).mean().item()
             gate = getattr(model.head, "gate_mean", None)
             if gate is not None:
                 sums[f"gate_t{t}"] += gate.item()
@@ -144,6 +152,10 @@ def print_diagnostics(diag, n_tiles, steps=DIAG_STEPS):
         return " ".join(f"{diag[f'{prefix}_t{t}']:.4f}" for t in range(first, steps + 1) if f"{prefix}_t{t}" in diag)
     print(f"  loop ({n_tiles} tiles)  |dy| t1..{steps}: {row('dy')}", flush=True)
     print(f"                    |dz| t1..{steps}: {row('dz')}", flush=True)
+    if "dh_t1" in diag:
+        print(f"                    |dh| t1..{steps}: {row('dh')}", flush=True)
+    if "commit_t1" in diag:
+        print(f"                  commit t1..{steps}: {row('commit')}", flush=True)
     if "gate_t1" in diag:
         print(f"                    gate t1..{steps}: {row('gate')}", flush=True)
     print(f"                    loss t0..{steps}: {row('loss', 0)}", flush=True)

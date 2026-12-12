@@ -1,5 +1,8 @@
 # Next steps: loss alignment (track L) and per-step improvement (track K)
 
+> **Historical: dated plan.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../../README.md) and [architecture_timeline.md](../architecture_timeline.md).
+
+
 Status: proposal 2026-11-29; B0 round results added 2026-12-01 (see "B0 round"); loop round 1 (K3, K5, K7) finished
 2026-12-03 (see "Loop round 1"). **Best recipe is still K2b (score 59.74).** Loss routing is tabled. Two priorities:
 1. **Loss aligned with the goal:** the best validation model with sensible output (no exploits such as clDice pinholes).

@@ -1,5 +1,8 @@
 # Recursion: what the plan is missing (2026-12-06)
 
+> **Historical: dated plan.** Kept as a record of the decision process; statuses, "current best" claims and next steps here are out of date. Final model: **C, the LITL Refiner**; see the [root README](../../../README.md) and [architecture_timeline.md](../architecture_timeline.md).
+
+
 Goal: steps 2-4 should keep improving the mask (K1 -> K2 -> K4) without costing K1. Baseline **K2b**: K4 - K1 about
 +0.5, score 59.74. So far every change (caps, yt-aug, no-grad warm-up, no-harm, point head, image conditioning, A1 token
 carry, U-Net trunk) failed to grow K4 - K1 without hurting K1; T2 (supervise to step 6) is neutral. Mostly we have tried
